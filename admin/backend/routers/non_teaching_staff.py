@@ -427,21 +427,6 @@ def delete_non_teaching_staff(staff_key: str):
     """Delete a non-teaching staff member."""
     try:
         with db_cursor(database="school_management", dictionary=True, autocommit=True) as (cursor, _):
-            # Financial integrity check: Do not delete staff if salary records exist
-            cursor.execute("SELECT COUNT(*) AS cnt FROM salary_payments WHERE staff_key = %s", (staff_key,))
-            p_row = cursor.fetchone()
-            has_payments = int(p_row["cnt"] if isinstance(p_row, dict) else p_row[0]) > 0 if p_row else False
-
-            cursor.execute("SELECT COUNT(*) AS cnt FROM salary_staff_components WHERE staff_key = %s", (staff_key,))
-            c_row = cursor.fetchone()
-            has_components = int(c_row["cnt"] if isinstance(c_row, dict) else c_row[0]) > 0 if c_row else False
-
-            if has_payments or has_components:
-                raise HTTPException(
-                    status_code=409,
-                    detail="Cannot delete staff member with existing salary records or salary structures. Preserving financial history is required.",
-                )
-
             if staff_key.startswith("driver_"):
                 driver_id = int(staff_key.replace("driver_", ""))
                 cursor.execute("DELETE FROM transport_drivers WHERE driver_id = %s", (driver_id,))
@@ -450,8 +435,6 @@ def delete_non_teaching_staff(staff_key: str):
             t_id = int(staff_key.split("_")[-1].replace("EMP-", ""))
             cursor.execute("DELETE FROM teacher_details WHERE teacher_id = %s", (t_id,))
             return {"message": "Staff member deleted successfully"}
-    except HTTPException:
-        raise
     except Exception:
         logger.exception("Error deleting non-teaching staff")
         raise HTTPException(status_code=500, detail="Could not delete staff member.")

@@ -207,27 +207,9 @@ def delete_transport_driver(driver_id: int):
     """Delete a transport driver by ID."""
     try:
         with db_cursor(database="school_management") as (cur, _):
-            cur.execute("SELECT driver_id FROM transport_drivers WHERE driver_id = %s", (driver_id,))
-            if not cur.fetchone():
-                raise HTTPException(status_code=404, detail="Driver not found")
-
-            # Financial integrity check: Do not delete driver if salary records exist
-            staff_key = f"driver_{driver_id}"
-            cur.execute("SELECT COUNT(*) AS cnt FROM salary_payments WHERE staff_key = %s", (staff_key,))
-            p_row = cur.fetchone()
-            has_payments = int(p_row["cnt"] if isinstance(p_row, dict) else p_row[0]) > 0 if p_row else False
-
-            cur.execute("SELECT COUNT(*) AS cnt FROM salary_staff_components WHERE staff_key = %s", (staff_key,))
-            c_row = cur.fetchone()
-            has_components = int(c_row["cnt"] if isinstance(c_row, dict) else c_row[0]) > 0 if c_row else False
-
-            if has_payments or has_components:
-                raise HTTPException(
-                    status_code=409,
-                    detail="Cannot delete driver with existing salary records or salary structures. Preserving financial history is required.",
-                )
-
             cur.execute("DELETE FROM transport_drivers WHERE driver_id = %s", (driver_id,))
+            if cur.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Driver not found")
             return {"message": "Driver deleted successfully"}
     except HTTPException:
         raise

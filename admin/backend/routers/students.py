@@ -447,21 +447,6 @@ def delete_student(student_id: int):
                 if not cursor.fetchone():
                     raise HTTPException(status_code=404, detail="Student not found")
 
-                # Financial integrity check: Do not delete student if fee payments or waivers exist
-                cursor.execute("SELECT COUNT(*) AS cnt FROM fee_payments WHERE student_id = %s", (student_id,))
-                p_row = cursor.fetchone()
-                has_payments = int(p_row["cnt"] if isinstance(p_row, dict) else p_row[0]) > 0 if p_row else False
-
-                cursor.execute("SELECT COUNT(*) AS cnt FROM fee_fine_waivers WHERE student_id = %s", (student_id,))
-                w_row = cursor.fetchone()
-                has_waivers = int(w_row["cnt"] if isinstance(w_row, dict) else w_row[0]) > 0 if w_row else False
-
-                if has_payments or has_waivers:
-                    raise HTTPException(
-                        status_code=409,
-                        detail="Cannot delete student with existing financial records (fee payments or fine waivers). Archival is required to preserve financial audit history.",
-                    )
-
                 cursor.execute(
                     "DELETE FROM student_details WHERE student_id = %s",
                     (student_id,),

@@ -43,10 +43,6 @@
                 <div id="studentDetailView" hidden>
                     <button class="back-to-records" type="button" id="backToStudents">← Back to Students</button>
                     <div class="student-detail-heading"><div><h2 id="studentDetailName">Student</h2><p id="studentDetailMeta"></p></div><span class="class-students-year" id="studentDetailYear"></span></div>
-                    <div id="studentFinePolicyBar" style="margin-top:6px;margin-bottom:12px;font-size:13px;display:flex;align-items:center;gap:10px;background:#f8f9f6;padding:6px 12px;border:1px solid #e2e6dc;border-radius:4px;" hidden>
-                        <span id="studentFinePolicyText" style="color:#555;"></span>
-                        <button type="button" id="toggleAnnualExemptionBtn" class="head-action-btn" style="font-size:12px;padding:2px 8px;cursor:pointer;"></button>
-                    </div>
                     <div class="fee-stats-grid payment-stats">
                         <article class="fee-stat-card"><span>Total fee</span><strong id="studentTotalFee">₹0</strong><small>Set in Fee Structure for this class</small></article>
                         <article class="fee-stat-card"><span>Paid</span><strong id="studentPaidFee">₹0</strong><small>Payments marked Paid</small></article>
@@ -54,12 +50,12 @@
                     </div>
                     <h3 class="history-section-title">Monthly fee schedule</h3>
                     <p class="history-section-note">One row per month of the academic year. Use Update to record whether a month was paid, how, and when.</p>
-                    <div class="payment-table-wrap"><table class="payment-table history-table"><thead><tr><th>Month</th><th>Fee Head</th><th>Base Fee</th><th>Late Fine</th><th>Paid</th><th>Due Date</th><th>Status</th><th>Paid On</th><th>Mode</th><th>Action</th></tr></thead><tbody id="studentScheduleBody"></tbody></table></div>
+                    <div class="payment-table-wrap"><table class="payment-table history-table"><thead><tr><th>Month</th><th>Fee Head</th><th>Amount</th><th>Paid</th><th>Due Date</th><th>Status</th><th>Paid On</th><th>Mode</th><th>Action</th></tr></thead><tbody id="studentScheduleBody"></tbody></table></div>
                     <h3 class="history-section-title">Other fees</h3>
                     <p class="history-section-note">All fees except the monthly fee, one row per fee head with the total for the year.</p>
                     <div class="payment-table-wrap"><table class="payment-table history-table"><thead><tr><th>Fee Head</th><th>Frequency</th><th>Total Amount</th><th>Paid</th><th>Due Date</th><th>Status</th><th>Paid On</th><th>Mode</th><th>Action</th></tr></thead><tbody id="studentOtherFeesBody"></tbody></table></div>
                     <h3 class="history-section-title">Payment receipts</h3>
-                    <div class="payment-table-wrap"><table class="payment-table history-table receipts-table"><thead><tr><th>For</th><th>Fee Head</th><th>Amount</th><th>Payment Date</th><th>Mode</th><th>Status</th><th>Remarks</th><th>Action</th></tr></thead><tbody id="studentHistoryBody"></tbody></table></div>
+                    <div class="payment-table-wrap"><table class="payment-table history-table receipts-table"><thead><tr><th>For</th><th>Fee Head</th><th>Amount</th><th>Payment Date</th><th>Mode</th><th>Status</th><th>Remarks</th></tr></thead><tbody id="studentHistoryBody"></tbody></table></div>
                 </div>
             </section>
         </main>
@@ -69,27 +65,8 @@
         <form id="paymentForm">
             <div class="dialog-header"><h3 id="paymentDialogTitle">Update payment</h3><button type="button" class="dialog-close" id="paymentDialogClose" aria-label="Close">×</button></div>
             <p class="history-section-note" id="paymentDialogInfo"></p>
-            <div id="paymentBreakdownBox" style="background:#f4f6f0;border:1px solid #d8dfd0;border-radius:6px;padding:8px 12px;margin:8px 0 12px;font-size:13px;line-height:1.6;">
-                <div style="display:flex;justify-content:space-between;"><span>Base fee:</span><strong id="dialogBaseFee">₹0</strong></div>
-                <div id="dialogLateFineRow" style="display:flex;justify-content:space-between;color:#a83232;" hidden><span>Applicable late fine:</span><strong id="dialogLateFine">₹0</strong></div>
-                <div id="dialogFineWaivedRow" style="display:flex;justify-content:space-between;color:#2e6a38;" hidden><span>Fine waived:</span><strong id="dialogFineWaived">-₹0</strong></div>
-                <div style="display:flex;justify-content:space-between;border-top:1px dashed #d8dfd0;padding-top:3px;margin-top:3px;"><span>Total installment due:</span><strong id="dialogTotalDue">₹0</strong></div>
-                <div style="display:flex;justify-content:space-between;color:#617052;"><span>Previously paid:</span><strong id="dialogPreviouslyPaid">₹0</strong></div>
-                <div id="dialogAdvanceRow" style="display:flex;justify-content:space-between;color:#2e6a38;" hidden><span>Advance credit applied:</span><strong id="dialogAdvanceCredit">₹0</strong></div>
-                <div style="display:flex;justify-content:space-between;color:#a83232;font-weight:600;border-top:1px solid #d8dfd0;padding-top:3px;margin-top:3px;"><span>Remaining balance:</span><strong id="dialogRemainingBalance">₹0</strong></div>
-            </div>
-            <div id="dialogWaiverSection" style="margin: 8px 0 12px; padding: 6px 10px; background: #fafbf8; border: 1px dashed #cfd7c7; border-radius: 4px;" hidden>
-                <label style="display:flex; align-items:center; gap: 8px; cursor: pointer; font-size: 13px; font-weight: 500;">
-                    <input type="checkbox" id="dialogWaiveFine">
-                    <span id="dialogWaiveFineLabel">Waive late fine for this installment</span>
-                </label>
-            </div>
-            <div id="dialogPreviousTxns" style="margin-bottom:12px;" hidden>
-                <div style="font-weight:600;font-size:12px;color:#555;margin-bottom:4px;">Recorded payments for this installment:</div>
-                <ul id="dialogTxnList" style="list-style:none;padding:0;margin:0;font-size:12px;max-height:80px;overflow-y:auto;border:1px solid #e2e6dc;border-radius:4px;padding:4px 8px;background:#fafbf9;"></ul>
-            </div>
             <div id="paymentDialogError" class="overview-error" role="alert" hidden></div>
-            <div><label>Status<select id="paymentStatus"><option value="Paid">Paid in full</option><option value="Partial">Partially paid</option><option value="Pending">Not paid (pending / reverse)</option></select></label></div>
+            <div><label>Status<select id="paymentStatus"><option value="Paid">Paid</option><option value="Partial">Partially paid</option><option value="Pending">Not paid (pending)</option></select></label></div>
             <div id="paymentAmountRow" hidden><label>Amount received (₹)<input type="number" id="paymentAmount" min="1" step="0.01"></label></div>
             <div id="paymentDetailRows" class="dialog-stack">
                 <label>Payment date<input type="date" id="paymentDate"></label>
