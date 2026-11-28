@@ -5,10 +5,10 @@ import logging
 from decimal import Decimal
 from datetime import date, datetime, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from database import db_cursor
-from models.fee import FeeHeadIn, FeeOverviewQuery, FeePaymentUpdate, FeeStructureBulk, FineWaiverUpdate
+from models.fee import FeeHeadIn, FeeOverviewQuery, FeePaymentReversalIn, FeePaymentUpdate, FeeStructureBulk, FineWaiverUpdate
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Fees"])
@@ -134,24 +134,65 @@ def update_fee_head(head_id: int, data: FeeHeadIn, academic_year: str = Query(de
 
 
 @router.delete("/fees/heads/{head_id}")
-def delete_fee_head(head_id: int, academic_year: str = Query(default_factory=_default_academic_year)):
+def delete_fee_head(head_id: int, academic_year: str = Query(default_factory=_default_academic_year), request: Request = None):
     academic_year = _valid_year(academic_year)
-    with db_cursor(dictionary=True) as (cursor, _):
+    start_year = int(academic_year[:4])
+
+    user = getattr(request.state, "user", None) if request and hasattr(request, "state") else None
+    if user and user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only administrators can delete or deactivate fee heads.")
+    actor = user.get("username") or "admin" if user else "admin"
+
+    with db_cursor(dictionary=True, autocommit=False) as (cursor, connection):
         heads = _get_fee_heads(cursor, academic_year)
         target = next((head for head in heads if int(head.get("head_id", 0)) == head_id and head.get("is_active", True)), None)
         if not target:
             raise HTTPException(status_code=404, detail="Fee head not found.")
+
+        # Check if there are payment or waiver records for this fee head in this academic year
+        _ensure_fee_period_column(cursor)
+        period_keys = _period_keys(start_year, academic_year)
+        marks = ",".join(["%s"] * len(period_keys))
+        cursor.execute(
+            f"""SELECT COUNT(*) AS cnt FROM fee_payments
+                WHERE fee_type = %s AND fee_period IN ({marks})""",
+            (target["name"], *period_keys),
+        )
+        has_payments = int((cursor.fetchone() or {}).get("cnt") or 0) > 0
+
+        cursor.execute(
+            "SELECT COUNT(*) AS cnt FROM fee_fine_waivers WHERE fee_type = %s AND academic_year = %s",
+            (target["name"], academic_year),
+        )
+        has_waivers = int((cursor.fetchone() or {}).get("cnt") or 0) > 0
+        has_references = has_payments or has_waivers
+
         target["is_active"] = False
         _save_fee_heads(cursor, academic_year, heads)
-        cursor.execute("DELETE FROM fee_structure WHERE fee_type = %s AND academic_year = %s",
-                       (target["name"], academic_year))
-        return {"message": "Fee head deleted."}
+
+        if has_references:
+            # Preserve fee_structure for historical reference; do not delete!
+            _log_fee_audit(cursor, actor, "DEACTIVATE_FEE_HEAD", head_id, {
+                "academic_year": academic_year, "name": target["name"],
+                "note": "Fee head deactivated with active or reversed historical payment/waiver references preserved in fee structure and receipts."
+            })
+            connection.commit()
+            return {"message": "Fee head deactivated. Historical payment records and fee structure preserved."}
+        else:
+            cursor.execute("DELETE FROM fee_structure WHERE fee_type = %s AND academic_year = %s",
+                           (target["name"], academic_year))
+            _log_fee_audit(cursor, actor, "DELETE_FEE_HEAD", head_id, {
+                "academic_year": academic_year, "name": target["name"],
+                "note": "Fee head and unused fee structure deleted."
+            })
+            connection.commit()
+            return {"message": "Fee head deleted."}
 
 
 @router.get("/fees/structures")
 def list_fee_structures(academic_year: str = Query(default_factory=_default_academic_year)):
     try:
-        academic_year = FeeOverviewQuery(academic_year=academic_year).academic_year
+        academic_year = _valid_year(academic_year)
         with db_cursor(dictionary=True) as (cursor, _):
             heads = _get_fee_heads(cursor, academic_year)
             head_by_name = {head.get("name", "").lower(): head for head in heads if head.get("is_active", True)}
@@ -209,41 +250,54 @@ def save_fee_structures(data: FeeStructureBulk):
 def get_fee_overview(
     academic_year: str = Query(default_factory=_default_academic_year),
 ):
-    """Return receipt totals and an April-to-March collection series.
-
-    This uses the existing ``fee_payments`` table, so no migration is needed
-    for the overview. Only rows marked Paid count as collected revenue.
-    """
+    """Return receipt totals and an April-to-March collection series."""
     try:
-        academic_year = FeeOverviewQuery(academic_year=academic_year).academic_year
+        academic_year = _valid_year(academic_year)
         start_year = int(academic_year[:4])
-        start_date = f"{start_year}-04-01"
-        end_date = f"{start_year + 1}-03-31"
+        period_keys = _period_keys(start_year, academic_year)
+        period_marks = ",".join(["%s"] * len(period_keys))
 
         with db_cursor(dictionary=True) as (cursor, _):
+            _ensure_fee_period_column(cursor)
+            _ensure_waiver_table(cursor)
+
             cursor.execute(
-                """
+                """SELECT student_id, UPPER(TRIM(REPLACE(`class`, 'Class ', ''))) AS class_key
+                   FROM student_personal_details WHERE `class` IS NOT NULL"""
+            )
+            students = cursor.fetchall()
+            items_by_class = {
+                key: _class_fee_items(cursor, academic_year, key)
+                for key in {row["class_key"] for row in students if row["class_key"]}
+            }
+            records = _load_period_records(cursor, academic_year)
+            waivers = _load_waivers(cursor, academic_year)
+
+            cursor.execute(
+                f"""
                 SELECT
-                    COALESCE(SUM(CASE WHEN status = 'Paid' THEN amount_paid ELSE 0 END), 0) AS collected,
-                    COALESCE(SUM(CASE WHEN status <> 'Paid' THEN amount_paid ELSE 0 END), 0) AS outstanding,
-                    COALESCE(SUM(amount_paid), 0) AS billed,
-                    COALESCE(SUM(status = 'Paid'), 0) AS transactions
+                    COALESCE(SUM(amount_paid), 0) AS collected,
+                    COUNT(*) AS transactions
                 FROM fee_payments
-                WHERE payment_date BETWEEN %s AND %s
+                WHERE fee_period IN ({period_marks})
+                  AND status IN ('Paid', 'Partial')
+                  AND amount_paid > 0
                 """,
-                (start_date, end_date),
+                tuple(period_keys),
             )
             totals = cursor.fetchone() or {}
 
             cursor.execute(
-                """
+                f"""
                 SELECT MONTH(payment_date) AS month_number,
                        COALESCE(SUM(amount_paid), 0) AS amount
                 FROM fee_payments
-                WHERE payment_date BETWEEN %s AND %s AND status = 'Paid'
+                WHERE fee_period IN ({period_marks})
+                  AND status IN ('Paid', 'Partial')
+                  AND amount_paid > 0
                 GROUP BY MONTH(payment_date)
                 """,
-                (start_date, end_date),
+                tuple(period_keys),
             )
             payments_by_month = {
                 row["month_number"]: float(row["amount"] or 0)
@@ -251,31 +305,47 @@ def get_fee_overview(
             }
 
             cursor.execute(
-                """
+                f"""
                 SELECT status, COUNT(*) AS count
                 FROM fee_payments
-                WHERE payment_date BETWEEN %s AND %s
+                WHERE fee_period IN ({period_marks})
                 GROUP BY status
                 """,
-                (start_date, end_date),
+                tuple(period_keys),
             )
             status_counts = {"Paid": 0, "Partial": 0, "Pending": 0}
             for row in cursor.fetchall():
                 if row["status"] in status_counts:
                     status_counts[row["status"]] = int(row["count"] or 0)
 
+        today = _today()
+        total_billed = 0.0
+        for row in students:
+            class_key = row["class_key"]
+            if not class_key or class_key not in items_by_class:
+                continue
+            position = _student_position(
+                items_by_class[class_key], academic_year, start_year,
+                records.get(row["student_id"], {}), waivers.get(row["student_id"]), today
+            )
+            total_billed += position["total"]
+
+        total_billed = round(total_billed, 2)
+        total_collected = round(float(totals.get("collected") or 0), 2)
+        total_outstanding = round(max(total_billed - total_collected, 0.0), 2)
+
         months = [(4, "Apr"), (5, "May"), (6, "Jun"), (7, "Jul"), (8, "Aug"), (9, "Sep"),
                   (10, "Oct"), (11, "Nov"), (12, "Dec"), (1, "Jan"), (2, "Feb"), (3, "Mar")]
         return {
             "academic_year": academic_year,
             "summary": {
-                "collected": float(totals.get("collected") or 0),
-                "outstanding": float(totals.get("outstanding") or 0),
-                "billed": float(totals.get("billed") or 0),
+                "collected": total_collected,
+                "outstanding": total_outstanding,
+                "billed": total_billed,
                 "transactions": int(totals.get("transactions") or 0),
             },
             "monthly_collections": [
-                {"label": label, "amount": payments_by_month.get(month, 0)}
+                {"label": label, "amount": payments_by_month.get(month, 0.0)}
                 for month, label in months
             ],
             "payment_statuses": status_counts,
@@ -296,7 +366,7 @@ def get_class_payment_records(
     Every student's fees are worked out one by one (including late fines), then added up per class.
     """
     try:
-        academic_year = FeeOverviewQuery(academic_year=academic_year).academic_year
+        academic_year = _valid_year(academic_year)
         start_year = int(academic_year[:4])
         classes = [("KIDSCARE", "Kids Care"), ("NUR", "NUR"), ("LKG", "LKG"), ("UKG", "UKG"),
                    *[(str(number), f"Class {number}") for number in range(1, 13)]]
@@ -458,12 +528,40 @@ def _class_fee_items(cursor, academic_year: str, class_key: str) -> list[dict]:
     return items
 
 
+def _log_fee_audit(cursor, actor: str, action: str, entity_id: int, details: dict) -> None:
+    """Store fee audit event in school_settings JSON log."""
+    now_iso = datetime.now().isoformat()
+    log_entry = {
+        "timestamp": now_iso,
+        "actor": actor,
+        "action": action,
+        "entity_id": entity_id,
+        "details": details,
+    }
+    cursor.execute("SELECT setting_value FROM school_settings WHERE setting_key = 'fee_audit_logs'")
+    row = cursor.fetchone()
+    logs = []
+    if row and row.get("setting_value"):
+        try:
+            logs = json.loads(row["setting_value"])
+        except Exception:
+            logs = []
+    logs.append(log_entry)
+    if len(logs) > 1000:
+        logs = logs[-1000:]
+    cursor.execute(
+        """INSERT INTO school_settings (setting_key, setting_value) VALUES ('fee_audit_logs', %s)
+           ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)""",
+        (json.dumps(logs),),
+    )
+
+
 def _load_period_records(cursor, academic_year: str, student_ids: list | None = None) -> dict:
     """Money received per student: {student_id: {(fee head, fee_period): {...}}}."""
     _ensure_fee_period_column(cursor)
     period_keys = _period_keys(int(academic_year[:4]), academic_year)
     marks = ",".join(["%s"] * len(period_keys))
-    sql = f"""SELECT student_id, fee_type, fee_period, amount_paid, payment_date, payment_mode, remarks
+    sql = f"""SELECT payment_id, student_id, fee_type, fee_period, amount_paid, payment_date, payment_mode, remarks
               FROM fee_payments
               WHERE status IN ('Paid', 'Partial') AND fee_period IN ({marks})"""
     params = list(period_keys)
@@ -473,10 +571,26 @@ def _load_period_records(cursor, academic_year: str, student_ids: list | None = 
     cursor.execute(sql + " ORDER BY payment_date, payment_id", tuple(params))
     records = {}
     for row in cursor.fetchall():
+        sid = row["student_id"]
         key = (str(row["fee_type"] or "").strip().lower(), row["fee_period"])
-        records.setdefault(row["student_id"], {})[key] = {
-            "amount": float(row["amount_paid"] or 0), "payment_date": row["payment_date"],
-            "payment_mode": row["payment_mode"], "remarks": row["remarks"]}
+        student_dict = records.setdefault(sid, {})
+        amt = float(row["amount_paid"] or 0)
+        if key not in student_dict:
+            student_dict[key] = {
+                "amount": amt,
+                "payment_date": row["payment_date"],
+                "payment_mode": row["payment_mode"],
+                "remarks": row["remarks"],
+                "transactions": [row],
+            }
+        else:
+            student_dict[key]["amount"] = round(student_dict[key]["amount"] + amt, 2)
+            student_dict[key]["payment_date"] = row["payment_date"]
+            student_dict[key]["payment_mode"] = row["payment_mode"]
+            student_dict[key]["transactions"].append(row)
+            if row.get("remarks"):
+                ex_rem = student_dict[key].get("remarks")
+                student_dict[key]["remarks"] = f"{ex_rem} | {row['remarks']}" if ex_rem else row["remarks"]
     return records
 
 
@@ -523,15 +637,24 @@ def _late_fine(late_fee: float, base: float, due: date | None, record: dict | No
     """
     if not late_fee or not due:
         return 0.0, False
-    on_time = record is not None and record["amount"] >= base - 0.005 and record["payment_date"] <= due
-    late = (not on_time) and (today > due or (record is not None and record["payment_date"] > due))
+    on_time = False
+    if record is not None:
+        txs = record.get("transactions")
+        if txs:
+            paid_on_time = sum(float(tx.get("amount_paid") or 0) for tx in txs
+                               if tx.get("payment_date") and tx["payment_date"] <= due)
+            on_time = paid_on_time >= base - 0.005
+        else:
+            on_time = record["amount"] >= base - 0.005 and bool(record.get("payment_date") and record["payment_date"] <= due)
+    late = (not on_time) and (today > due or bool(record is not None and record.get("payment_date") and record["payment_date"] > due))
     return (0.0 if waived else float(late_fee)) if late else 0.0, late
 
 
 def _build_monthly_schedule(items: list[dict], start_year: int, records: dict, waivers: dict | None, today: date) -> list[dict]:
-    """One row per month (April..March) for each Monthly fee head, including any late fine."""
+    """One row per month (April..March) for each Monthly fee head, including any late fine and advance credit."""
     waivers = waivers or {"all": False, "months": set()}
     rows = []
+    carry_forwards = {}
     for index in range(12):
         first = _month_start(start_year, index)
         period_key = first.strftime("%Y-%m")
@@ -543,17 +666,32 @@ def _build_monthly_schedule(items: list[dict], start_year: int, records: dict, w
             fine, late = _late_fine(item.get("late_fee"), item["amount"], due, record,
                                     waivers["all"] or waived_month, today)
             total_due = round(item["amount"] + fine, 2)
-            paid = min(round(record["amount"], 2), total_due) if record else 0.0
+            direct_paid = round(record["amount"], 2) if record else 0.0
+
+            prev_carry = carry_forwards.get(name, 0.0)
+            available = round(direct_paid + prev_carry, 2)
+            advance_applied = round(min(prev_carry, max(total_due - direct_paid, 0.0)), 2)
+
+            if available > total_due:
+                carry_forwards[name] = round(available - total_due, 2)
+            else:
+                carry_forwards[name] = 0.0
+
+            discrepancy = round(max(direct_paid - total_due, 0.0), 2)
+            remaining_balance = round(max(total_due - available, 0.0), 2)
             rows.append({"period": first.strftime("%b %Y"), "period_key": period_key,
                          "fee_type": item["name"], "amount": item["amount"],
                          "late_fee": float(item.get("late_fee") or 0), "fine": fine,
                          "fine_waived": bool(late and (waivers["all"] or waived_month)),
-                         "waived_month": waived_month, "total_due": total_due, "paid_amount": paid,
-                         "status": _status_for(paid, total_due, due, today),
+                         "waived_month": waived_month, "total_due": total_due, "paid_amount": direct_paid,
+                         "advance_applied": advance_applied,
+                         "remaining_balance": remaining_balance,
+                         "status": _status_for(available, total_due, due, today),
                          "due_date": due.isoformat() if due else None,
                          "payment_date": record["payment_date"].isoformat() if record else None,
                          "payment_mode": record["payment_mode"] if record else None,
-                         "remarks": record["remarks"] if record else None})
+                         "remarks": record["remarks"] if record else None,
+                         "discrepancy": discrepancy})
     return rows
 
 
@@ -564,17 +702,22 @@ def _build_other_fees(items: list[dict], academic_year: str, start_year: int, re
         installments = YEARLY_MULTIPLIERS.get(item["frequency"], 1)
         total = round(item["amount"] * installments, 2)
         record = records.get((item["name"].lower(), f"ALL:{academic_year}"))
-        paid = min(round(record["amount"], 2), total) if record else 0.0
+        paid = round(record["amount"], 2) if record else 0.0
+        discrepancy = round(max(paid - total, 0.0), 2)
+        remaining_balance = round(max(total - paid, 0.0), 2)
         first = _month_start(start_year, 0)
         due = date(first.year, first.month, int(item["due_day"])) if item.get("due_day") else None
         rows.append({"fee_type": item["name"], "frequency": item["frequency"], "period_key": "ALL",
                      "unit_amount": item["amount"], "installments": installments,
                      "total_amount": total, "total_due": total, "paid_amount": paid,
+                     "advance_applied": 0.0,
+                     "remaining_balance": remaining_balance,
                      "status": _status_for(paid, total, due, today),
                      "due_date": due.isoformat() if due else None,
                      "payment_date": record["payment_date"].isoformat() if record else None,
                      "payment_mode": record["payment_mode"] if record else None,
-                     "remarks": record["remarks"] if record else None})
+                     "remarks": record["remarks"] if record else None,
+                     "discrepancy": discrepancy})
     return rows
 
 
@@ -587,12 +730,24 @@ def _student_position(items: list[dict], academic_year: str, start_year: int,
     base = sum(row["amount"] for row in monthly) + sum(row["total_amount"] for row in other)
     fine = sum(row["fine"] for row in monthly)
     total = base + fine
-    paid = sum(row["paid_amount"] for row in rows)
+
+    matched_keys = (
+        {(row["fee_type"].lower(), row["period_key"]) for row in monthly}
+        | {(row["fee_type"].lower(), f"ALL:{academic_year}") for row in other}
+    )
+    unmatched_paid = sum(round(rec["amount"], 2) for key, rec in records.items() if key not in matched_keys and rec.get("amount"))
+    unmatched_trans = sum(1 for key, rec in records.items() if key not in matched_keys and rec.get("amount", 0) > 0)
+
+    paid = sum(row["paid_amount"] for row in rows) + unmatched_paid
     overdue = sum(max(row["total_due"] - row["paid_amount"], 0) for row in rows
                   if row["due_date"] and date.fromisoformat(row["due_date"]) < today)
+    discrepancy = sum(row.get("discrepancy", 0.0) for row in rows) + unmatched_paid
+    transactions = sum(1 for row in rows if row["paid_amount"] > 0) + unmatched_trans
+
     return {"schedule": monthly, "other_fees": other, "base": round(base, 2), "fine": round(fine, 2),
             "total": round(total, 2), "paid": round(paid, 2), "pending": round(max(total - paid, 0), 2),
-            "overdue": round(overdue, 2), "transactions": sum(1 for row in rows if row["paid_amount"] > 0)}
+            "overdue": round(overdue, 2), "transactions": transactions,
+            "discrepancy": round(discrepancy, 2)}
 
 
 def _student_rows(students: list, items_by_class: dict, academic_year: str, start_year: int,
@@ -616,7 +771,7 @@ def get_class_student_fees(
 ):
     """Total / paid / pending / overdue fee for every student of one class."""
     try:
-        academic_year = FeeOverviewQuery(academic_year=academic_year).academic_year
+        academic_year = _valid_year(academic_year)
         class_key = class_key.strip().upper()
         if class_key not in CLASS_KEYS:
             raise HTTPException(status_code=400, detail="Unknown class.")
@@ -642,7 +797,7 @@ def get_class_student_fees(
 def get_all_student_fees(academic_year: str = Query(default_factory=_default_academic_year)):
     """Total / paid / pending / overdue fee for every student (Fees > Students tab)."""
     try:
-        academic_year = FeeOverviewQuery(academic_year=academic_year).academic_year
+        academic_year = _valid_year(academic_year)
         start_year = int(academic_year[:4])
 
         with db_cursor(dictionary=True) as (cursor, _):
@@ -669,7 +824,7 @@ def get_student_payment_history(
 ):
     """Monthly fee schedule, other fees and receipt history of one student."""
     try:
-        academic_year = FeeOverviewQuery(academic_year=academic_year).academic_year
+        academic_year = _valid_year(academic_year)
         start_year = int(academic_year[:4])
 
         with db_cursor(dictionary=True) as (cursor, _):
@@ -682,7 +837,6 @@ def get_student_payment_history(
                         "fine_policy": {"enabled": False, "exempt_all": False},
                         "schedule": [], "other_fees": [], "payments": []}
             items = _class_fee_items(cursor, academic_year, class_key)
-            charged = {item["name"].lower() for item in items}
             waivers = _load_waivers(cursor, academic_year, [student_id]).get(student_id, {"all": False, "months": set()})
 
             period_keys = _period_keys(start_year, academic_year)
@@ -697,31 +851,73 @@ def get_student_payment_history(
             payments, records = [], {}
             for row in cursor.fetchall():
                 fee_type = str(row["fee_type"] or "").strip()
-                if fee_type.lower() not in charged:
-                    continue  # fee is not (or no longer) in Fee Structure
                 amount = float(row["amount_paid"] or 0)
+                is_rev = row["status"] == "Pending" and "[REVERSED" in (row.get("remarks") or "")
                 if row["status"] in ("Paid", "Partial"):
-                    records[(fee_type.lower(), row["fee_period"])] = {
-                        "amount": amount, "payment_date": row["payment_date"],
-                        "payment_mode": row["payment_mode"], "remarks": row["remarks"]}
+                    key = (fee_type.lower(), row["fee_period"])
+                    if key not in records:
+                        records[key] = {
+                            "amount": amount, "payment_date": row["payment_date"],
+                            "payment_mode": row["payment_mode"], "remarks": row["remarks"],
+                            "transactions": [row],
+                        }
+                    else:
+                        records[key]["amount"] = round(records[key]["amount"] + amount, 2)
+                        records[key]["payment_date"] = row["payment_date"]
+                        records[key]["payment_mode"] = row["payment_mode"]
+                        records[key]["transactions"].append(row)
                 payments.append({
                     "payment_id": row["payment_id"],
                     "month": _period_label(row["fee_period"]),
+                    "fee_period": row["fee_period"],
                     "fee_type": row["fee_type"],
                     "amount_paid": amount,
-                    "payment_date": row["payment_date"].isoformat(),
+                    "payment_date": row["payment_date"].isoformat() if row.get("payment_date") else None,
                     "payment_mode": row["payment_mode"],
-                    "status": row["status"],
+                    "status": "Reversed" if is_rev else row["status"],
                     "remarks": row["remarks"],
+                    "is_reversed": is_rev,
                 })
 
         position = _student_position(items, academic_year, start_year, records, waivers, _today())
+
+        # Include historical fees that were paid but are no longer active in fee structure
+        other_fees = list(position["other_fees"])
+        matched_other = {row["fee_type"].lower() for row in other_fees}
+        matched_monthly = {row["fee_type"].lower() for row in position["schedule"]}
+        for (ftype, period), rec in records.items():
+            if ftype not in matched_other and ftype not in matched_monthly:
+                rec_amt = round(rec.get("amount", 0.0), 2)
+                if rec_amt > 0:
+                    txs = rec.get("transactions") or []
+                    fee_label = (txs[0].get("fee_type") if txs else ftype).strip()
+                    other_fees.append({
+                        "fee_type": fee_label,
+                        "frequency": "yearly",
+                        "period_key": period,
+                        "unit_amount": rec_amt,
+                        "installments": 1,
+                        "total_amount": rec_amt,
+                        "total_due": rec_amt,
+                        "paid_amount": rec_amt,
+                        "advance_applied": 0.0,
+                        "remaining_balance": 0.0,
+                        "status": "Paid",
+                        "due_date": None,
+                        "payment_date": rec["payment_date"].isoformat() if rec.get("payment_date") else None,
+                        "payment_mode": rec.get("payment_mode"),
+                        "remarks": rec.get("remarks"),
+                        "discrepancy": 0.0,
+                        "is_historical": True,
+                    })
+                    matched_other.add(ftype)
+
         return {"academic_year": academic_year, "student_id": student_id, "class_key": class_key,
                 "summary": {"total_fee": position["total"], "late_fine": position["fine"],
                             "paid_amount": position["paid"], "pending_amount": position["pending"]},
                 "fine_policy": {"enabled": any(item["late_fee"] > 0 for item in items if item["frequency"] == "monthly"),
                                 "exempt_all": waivers["all"]},
-                "schedule": position["schedule"], "other_fees": position["other_fees"], "payments": payments}
+                "schedule": position["schedule"], "other_fees": other_fees, "payments": payments}
     except HTTPException:
         raise
     except Exception:
@@ -766,9 +962,9 @@ def _set_waiver(cursor, student_id: int, academic_year: str, fee_type: str, peri
 
 
 @router.put("/fees/student-payments")
-def update_student_fee_payment(data: FeePaymentUpdate):
-    """Admin marks one month (or one non-monthly fee) as Paid, Partial or Pending."""
-    academic_year = FeeOverviewQuery(academic_year=data.academic_year).academic_year
+def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
+    """Admin records a fee payment transaction (full or partial) or reverses an installment."""
+    academic_year = _valid_year(data.academic_year)
     start_year = int(academic_year[:4])
     period_key = f"ALL:{academic_year}" if data.period == "ALL" else data.period
     if period_key not in _period_keys(start_year, academic_year):
@@ -777,6 +973,9 @@ def update_student_fee_payment(data: FeePaymentUpdate):
         payment_date = date.fromisoformat(data.payment_date) if data.payment_date else _today()
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid payment date.")
+
+    user = getattr(request.state, "user", None) if request and hasattr(request, "state") else None
+    actor = user.get("username") or "admin" if user else "admin"
 
     try:
         with db_cursor(dictionary=True, autocommit=False) as (cursor, connection):
@@ -791,60 +990,145 @@ def update_student_fee_payment(data: FeePaymentUpdate):
             if is_monthly == (data.period == "ALL"):
                 raise HTTPException(status_code=400, detail="The period does not match this fee's frequency.")
 
+            # Query existing active payments for this student and installment
+            cursor.execute(
+                """SELECT payment_id, amount_paid, payment_date, payment_mode, status, remarks, created_at
+                   FROM fee_payments
+                   WHERE student_id = %s AND fee_type = %s AND fee_period = %s AND status IN ('Paid', 'Partial')
+                   ORDER BY payment_id""",
+                (data.student_id, item["name"], period_key),
+            )
+            existing_active = cursor.fetchall()
+            previously_paid = round(sum(float(r["amount_paid"] or 0) for r in existing_active), 2)
+
             # late fine: waiver choice first, because it changes the amount due
             if is_monthly and data.waive_fine is not None:
                 _set_waiver(cursor, data.student_id, academic_year, item["name"], period_key, bool(data.waive_fine))
+                _log_fee_audit(cursor, actor, "WAIVE_FINE" if data.waive_fine else "UNWAIVE_FINE", data.student_id, {
+                    "fee_type": item["name"], "period": period_key, "waived": data.waive_fine, "reason": data.remarks
+                })
             waivers = _load_waivers(cursor, academic_year, [data.student_id]).get(data.student_id, {"all": False, "months": set()})
             waived = waivers["all"] or (item["name"].lower(), period_key) in waivers["months"]
 
             if is_monthly:
                 fine = 0.0
-                if data.status != "Pending" and item["late_fee"] and not waived:
-                    due_date = _installment_due(item, date.fromisoformat(f"{period_key}-01"))
-                    if due_date and payment_date > due_date:
-                        fine = item["late_fee"]
+                due_date = _installment_due(item, date.fromisoformat(f"{period_key}-01"))
+                paid_on_time = sum(float(r["amount_paid"] or 0) for r in existing_active
+                                   if r.get("payment_date") and due_date and r["payment_date"] <= due_date)
+                on_time = paid_on_time >= item["amount"] - 0.005
+                if data.status != "Pending" and item.get("late_fee") and not waived and not on_time:
+                    if (due_date and payment_date > due_date) or (due_date and _today() > due_date):
+                        fine = float(item["late_fee"])
                 due = round(item["amount"] + fine, 2)
             else:
                 due = round(item["amount"] * YEARLY_MULTIPLIERS.get(item["frequency"], 1), 2)
 
-            cursor.execute(
-                "SELECT payment_id FROM fee_payments WHERE student_id = %s AND fee_type = %s AND fee_period = %s ORDER BY payment_id",
-                (data.student_id, item["name"], period_key),
-            )
-            existing = [row["payment_id"] for row in cursor.fetchall()]
+            remaining_due = round(max(due - previously_paid, 0.0), 2)
 
+            # Case A: Status == Pending -> Safe reversal (do not hard-delete audit history!)
             if data.status == "Pending":
-                cursor.execute("DELETE FROM fee_payments WHERE student_id = %s AND fee_type = %s AND fee_period = %s",
-                               (data.student_id, item["name"], period_key))
+                reversal_reason = data.remarks.strip() if data.remarks else "Reverted to pending by administrator"
+                reversal_stamp = f"[REVERSED by {actor} on {_today().isoformat()}: {reversal_reason}]"
+                for r in existing_active:
+                    orig_rem = r.get("remarks") or ""
+                    new_rem = f"{orig_rem} | {reversal_stamp}" if orig_rem else reversal_stamp
+                    cursor.execute(
+                        "UPDATE fee_payments SET status = 'Pending', remarks = %s WHERE payment_id = %s",
+                        (new_rem[:255], r["payment_id"]),
+                    )
+                    _log_fee_audit(cursor, actor, "REVERT_TO_PENDING", r["payment_id"], {
+                        "student_id": data.student_id, "fee_type": item["name"], "fee_period": period_key,
+                        "amount_reversed": float(r["amount_paid"]), "reason": reversal_reason,
+                    })
                 connection.commit()
-                return {"message": "Marked as pending."}
+                return {"message": "Installment marked as pending. Existing transactions preserved as reversed."}
 
+            # Duplicate prevention 1: Idempotency key
+            if data.idempotency_key:
+                clean_idemp = data.idempotency_key.strip()
+                cursor.execute(
+                    "SELECT payment_id, amount_paid, payment_date, status, remarks FROM fee_payments WHERE remarks LIKE %s",
+                    (f"%[idemp:{clean_idemp}]%",),
+                )
+                idemp_match = cursor.fetchone()
+                if idemp_match:
+                    connection.commit()
+                    return {
+                        "message": "Payment already recorded (idempotent request).",
+                        "payment_id": idemp_match["payment_id"],
+                        "amount_paid": float(idemp_match["amount_paid"]),
+                        "status": idemp_match["status"],
+                    }
+
+            # Determine payment amount
             if data.status == "Paid":
-                amount = due
+                if previously_paid == 0:
+                    amount = due
+                else:
+                    if remaining_due <= 0:
+                        raise HTTPException(status_code=400, detail="This fee installment has already been paid in full.")
+                    amount = remaining_due
             else:
-                if data.amount_paid is None or not (0 < data.amount_paid < due):
-                    raise HTTPException(status_code=400, detail=f"Enter an amount greater than 0 and less than {due:g}.")
+                if data.amount_paid is None or data.amount_paid <= 0:
+                    raise HTTPException(status_code=400, detail="Enter an amount greater than 0.")
                 amount = round(data.amount_paid, 2)
-            values = (Decimal(str(amount)), payment_date, data.payment_mode or "Cash", data.status, data.remarks or None)
 
-            if existing:
-                cursor.execute(
-                    """UPDATE fee_payments SET amount_paid = %s, payment_date = %s, payment_mode = %s,
-                       status = %s, remarks = %s WHERE payment_id = %s""",
-                    (*values, existing[0]),
-                )
-                for extra_id in existing[1:]:  # keep exactly one record per installment
-                    cursor.execute("DELETE FROM fee_payments WHERE payment_id = %s", (extra_id,))
-            else:
-                name = (data.student_name or "").strip()[:60] or f"Student {data.student_id}"
-                cursor.execute(
-                    """INSERT INTO fee_payments(student_id, student_name, class_name, fee_type, fee_period,
-                                                amount_paid, payment_date, payment_mode, status, remarks)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                    (data.student_id, name, class_key, item["name"], period_key, *values),
-                )
+            # Duplicate prevention 2: Rapid concurrent resubmission check (4-second window)
+            cursor.execute(
+                """SELECT payment_id FROM fee_payments
+                   WHERE student_id = %s AND fee_type = %s AND fee_period = %s
+                     AND amount_paid = %s AND status IN ('Paid', 'Partial')
+                     AND created_at >= NOW() - INTERVAL 4 SECOND""",
+                (data.student_id, item["name"], period_key, Decimal(str(amount))),
+            )
+            if cursor.fetchone():
+                raise HTTPException(status_code=409, detail="A payment with the exact same details was just recorded. Duplicate request prevented.")
+
+            new_total_paid = round(previously_paid + amount, 2)
+            txn_status = "Paid" if (new_total_paid >= due - 0.005) else "Partial"
+
+            # Build remarks with actor and idempotency tracking
+            rem_parts = []
+            if data.remarks and data.remarks.strip():
+                rem_parts.append(data.remarks.strip())
+            rem_parts.append(f"[by:{actor}]")
+            if data.idempotency_key and data.idempotency_key.strip():
+                rem_parts.append(f"[idemp:{data.idempotency_key.strip()}]")
+            final_remarks = " ".join(rem_parts)[:255]
+
+            name = (data.student_name or "").strip()[:60] or f"Student {data.student_id}"
+            cursor.execute(
+                """INSERT INTO fee_payments(student_id, student_name, class_name, fee_type, fee_period,
+                                            amount_paid, payment_date, payment_mode, status, remarks)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (data.student_id, name, class_key, item["name"], period_key,
+                 Decimal(str(amount)), payment_date, data.payment_mode or "Cash", txn_status, final_remarks),
+            )
+            new_payment_id = cursor.lastrowid
+
+            _log_fee_audit(cursor, actor, "RECORD_PAYMENT", new_payment_id, {
+                "student_id": data.student_id,
+                "fee_type": item["name"],
+                "fee_period": period_key,
+                "amount_paid": amount,
+                "previously_paid": previously_paid,
+                "total_paid_installment": new_total_paid,
+                "installment_due": due,
+                "remaining_balance": round(max(due - new_total_paid, 0.0), 2),
+                "status": txn_status,
+                "payment_mode": data.payment_mode or "Cash",
+                "payment_date": payment_date.isoformat(),
+            })
+
             connection.commit()
-        return {"message": "Payment updated."}
+            return {
+                "message": "Payment recorded successfully.",
+                "payment_id": new_payment_id,
+                "amount_paid": amount,
+                "total_paid": new_total_paid,
+                "remaining_balance": round(max(due - new_total_paid, 0.0), 2),
+                "status": txn_status,
+            }
     except HTTPException:
         raise
     except Exception:
@@ -852,9 +1136,77 @@ def update_student_fee_payment(data: FeePaymentUpdate):
         raise HTTPException(status_code=500, detail="Unable to save the payment.")
 
 
+@router.post("/fees/student-payments/{payment_id}/reverse")
+def reverse_student_fee_payment(payment_id: int, data: FeePaymentReversalIn, request: Request = None):
+    """Admin reverses a specific payment transaction with an audit reason."""
+    user = getattr(request.state, "user", None) if request and hasattr(request, "state") else None
+    if not user or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only administrators can reverse payment transactions.")
+    actor = user.get("username") or "admin"
+
+    try:
+        with db_cursor(dictionary=True, autocommit=False) as (cursor, connection):
+            cursor.execute(
+                "SELECT payment_id, student_id, student_name, fee_type, fee_period, amount_paid, payment_date, status, remarks FROM fee_payments WHERE payment_id = %s",
+                (payment_id,),
+            )
+            payment = cursor.fetchone()
+            if not payment:
+                raise HTTPException(status_code=404, detail="Payment transaction not found.")
+            if payment["status"] == "Pending" and "[REVERSED" in (payment["remarks"] or ""):
+                raise HTTPException(status_code=400, detail="This payment has already been reversed.")
+
+            reason = data.reason.strip()
+            reversal_stamp = f"[REVERSED by {actor} on {_today().isoformat()}: {reason}]"
+            orig_remarks = payment.get("remarks") or ""
+            new_remarks = f"{orig_remarks} | {reversal_stamp}" if orig_remarks else reversal_stamp
+
+            cursor.execute(
+                "UPDATE fee_payments SET status = 'Pending', remarks = %s WHERE payment_id = %s",
+                (new_remarks[:255], payment_id),
+            )
+            _log_fee_audit(cursor, actor, "REVERSE_TRANSACTION", payment_id, {
+                "student_id": payment["student_id"],
+                "fee_type": payment["fee_type"],
+                "fee_period": payment["fee_period"],
+                "amount_paid": float(payment["amount_paid"]),
+                "reason": reason,
+            })
+            connection.commit()
+            return {"message": "Payment reversed successfully.", "payment_id": payment_id}
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unable to reverse payment")
+        raise HTTPException(status_code=500, detail="Unable to reverse payment.")
+
+
+@router.get("/fees/audit-logs")
+def get_fee_audit_logs(request: Request = None):
+    """Admin retrieves the fee audit log history."""
+    user = getattr(request.state, "user", None) if request and hasattr(request, "state") else None
+    if not user or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only administrators can view fee audit logs.")
+    with db_cursor(dictionary=True) as (cursor, _):
+        cursor.execute("SELECT setting_value FROM school_settings WHERE setting_key = 'fee_audit_logs'")
+        row = cursor.fetchone()
+        logs = []
+        if row and row.get("setting_value"):
+            try:
+                logs = json.loads(row["setting_value"])
+            except Exception:
+                logs = []
+        return {"audit_logs": list(reversed(logs))}
+
+
 @router.put("/fees/student-fine-waiver")
-def update_fine_waiver(data: FineWaiverUpdate):
+def update_fine_waiver(data: FineWaiverUpdate, request: Request = None):
     """Waive late fines for a student: one month of a Monthly fee, or every month of the year ("*")."""
+    user = getattr(request.state, "user", None) if request and hasattr(request, "state") else None
+    if user and user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only administrators can update fine waivers.")
+    actor = user.get("username") or "admin" if user else "admin"
+
     academic_year = FeeOverviewQuery(academic_year=data.academic_year).academic_year
     start_year = int(academic_year[:4])
     whole_year = data.fee_type == "*"
@@ -872,10 +1224,40 @@ def update_fine_waiver(data: FineWaiverUpdate):
                 item = next((i for i in items if i["name"].lower() == data.fee_type.strip().lower() and i["frequency"] == "monthly"), None)
                 if not item:
                     raise HTTPException(status_code=400, detail="Late fines only apply to a Monthly fee set for the student's class.")
+                if not item.get("late_fee") or float(item["late_fee"]) <= 0:
+                    raise HTTPException(status_code=400, detail="This fee head does not have late fines configured.")
                 fee_type = item["name"]
+
+                if data.waived:
+                    # Validate: If student already paid in full on time before due date, no fine was ever charged
+                    cursor.execute(
+                        """SELECT amount_paid, payment_date FROM fee_payments
+                           WHERE student_id = %s AND fee_type = %s AND fee_period = %s AND status IN ('Paid', 'Partial')""",
+                        (data.student_id, fee_type, data.period),
+                    )
+                    paid_txs = cursor.fetchall()
+                    due_date = _installment_due(item, date.fromisoformat(f"{data.period}-01"))
+                    paid_on_time = sum(float(r["amount_paid"] or 0) for r in paid_txs
+                                       if r.get("payment_date") and due_date and r["payment_date"] <= due_date)
+                    if paid_on_time >= item["amount"] - 0.005:
+                        raise HTTPException(status_code=400, detail="This installment was paid in full on time. No late fine applies.")
+
             _set_waiver(cursor, data.student_id, academic_year, fee_type, data.period, data.waived, (data.reason or "").strip() or None)
+            _log_fee_audit(cursor, actor, "WAIVE_FINE" if data.waived else "UNWAIVE_FINE", data.student_id, {
+                "academic_year": academic_year,
+                "fee_type": fee_type,
+                "period": data.period,
+                "waived": data.waived,
+                "reason": (data.reason or "").strip() or None,
+            })
             connection.commit()
-        return {"message": "Late fine waived." if data.waived else "Late fine will be charged."}
+        return {
+            "message": "Late fine waived." if data.waived else "Late fine will be charged.",
+            "student_id": data.student_id,
+            "fee_type": fee_type,
+            "period": data.period,
+            "waived": data.waived,
+        }
     except HTTPException:
         raise
     except Exception:

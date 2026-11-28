@@ -477,6 +477,22 @@ def delete_teacher(teacher_id: int):
                 if not cursor.fetchone():
                     raise HTTPException(status_code=404, detail="Teacher not found")
 
+                # Financial integrity check: Do not delete teacher if salary records exist
+                staff_key = f"teacher_{teacher_id}"
+                cursor.execute("SELECT COUNT(*) AS cnt FROM salary_payments WHERE staff_key = %s", (staff_key,))
+                p_row = cursor.fetchone()
+                has_payments = int(p_row["cnt"] if isinstance(p_row, dict) else p_row[0]) > 0 if p_row else False
+
+                cursor.execute("SELECT COUNT(*) AS cnt FROM salary_staff_components WHERE staff_key = %s", (staff_key,))
+                c_row = cursor.fetchone()
+                has_components = int(c_row["cnt"] if isinstance(c_row, dict) else c_row[0]) > 0 if c_row else False
+
+                if has_payments or has_components:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Cannot delete teacher with existing salary records or salary structures. Preserving financial history is required.",
+                    )
+
                 cursor.execute(
                     "DELETE FROM teacher_details WHERE teacher_id = %s",
                     (teacher_id,),

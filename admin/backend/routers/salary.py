@@ -139,6 +139,12 @@ def _actor_role(request: Request) -> str:
     return (getattr(request.state, "user", None) or {}).get("role", "")
 
 
+def _require_admin(request: Request) -> None:
+    user = getattr(request.state, "user", None) if request and hasattr(request, "state") else None
+    if user and user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only administrators can manage salary configurations and payroll.")
+
+
 def _f(value) -> float:
     """Decimal -> float for JSON. Amounts are always computed as Decimal first."""
     return float(money(value))
@@ -300,6 +306,7 @@ def list_salary_types():
 
 @router.post("/salary/types")
 def create_salary_type(data: SalaryTypeIn, request: Request):
+    _require_admin(request)
     with _guard("Unable to create the salary type.", duplicate="A salary type with this name already exists."):
         with db_cursor(dictionary=True) as (cursor, _):
             _ensure_ready(cursor)
@@ -320,6 +327,7 @@ def create_salary_type(data: SalaryTypeIn, request: Request):
 
 @router.put("/salary/types/{head_id}")
 def update_salary_type(head_id: int, data: SalaryTypeIn, request: Request):
+    _require_admin(request)
     with _guard("Unable to update the salary type.", duplicate="A salary type with this name already exists."):
         with db_cursor(dictionary=True) as (cursor, _):
             _ensure_ready(cursor)
@@ -351,6 +359,7 @@ def update_salary_type(head_id: int, data: SalaryTypeIn, request: Request):
 @router.delete("/salary/types/{head_id}")
 def delete_salary_type(head_id: int, request: Request):
     """Retire a type. Past payslips keep their own copy of it, so history is not affected."""
+    _require_admin(request)
     with _guard("Unable to delete the salary type."):
         with db_cursor(dictionary=True) as (cursor, _):
             _ensure_ready(cursor)
@@ -465,6 +474,7 @@ def get_salary_staff(staff_key: str, request: Request):
 
 @router.put("/salary/staff/{staff_key}/bank")
 def update_salary_bank(staff_key: str, data: SalaryBankIn, request: Request):
+    _require_admin(request)
     with _guard("Unable to save the bank details."):
         with db_cursor(dictionary=True) as (cursor, _):
             _ensure_ready(cursor)
@@ -500,6 +510,7 @@ def get_salary_structure(section: Optional[str] = Query(default=None)):
 @router.put("/salary/structure/bulk")
 def save_salary_structure(data: SalaryStructureBulk, request: Request):
     """Save changed cells of the Staff x Type grid. A blank amount (null) removes the entry."""
+    _require_admin(request)
     with _guard("Unable to save the salary structure."):
         with db_cursor(dictionary=True, autocommit=False) as (cursor, connection):
             _ensure_ready(cursor)
@@ -728,6 +739,7 @@ def _save_paid(cursor, staff_key, year, month, b, pay_date, mode, reference, rem
 @router.put("/salary/payroll")
 def update_salary_payment(data: SalaryPaymentIn, request: Request):
     """Mark one staff member's month Paid (or back to Pending), or correct a payment's details."""
+    _require_admin(request)
     year, month = _valid_period(data.period)
     with _guard("Unable to save the salary payment."):
         with db_cursor(dictionary=True, autocommit=False) as (cursor, connection):
@@ -784,6 +796,7 @@ def update_salary_payment(data: SalaryPaymentIn, request: Request):
 @router.post("/salary/disburse")
 def disburse_salary(data: SalaryDisburseIn, request: Request):
     """Pay every unpaid staff member (of one section, or all) for a month."""
+    _require_admin(request)
     year, month = _valid_period(data.period)
     section = _valid_section(data.section)
     pay_date = _valid_date(data.payment_date, "Payment date")
