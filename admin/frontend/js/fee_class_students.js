@@ -114,22 +114,95 @@
         await loadStudentDetail();
     }
 
+    let latestPaymentData = null;
+
     async function loadStudentDetail() {
         try {
             const data = await getJson(`/fees/student-payments?student_id=${encodeURIComponent(currentStudent.student_id)}${yearQuery}`);
+            latestPaymentData = data;
             currentYear = data.academic_year;
             document.getElementById("studentTotalFee").textContent = money(data.summary.total_fee);
             document.getElementById("studentPaidFee").textContent = money(data.summary.paid_amount);
             document.getElementById("studentPendingFee").textContent = money(data.summary.pending_amount);
+
+            // Fine policy banner
+            const policyBar = document.getElementById("studentFinePolicyBar");
+            const policyText = document.getElementById("studentFinePolicyText");
+            const policyBtn = document.getElementById("toggleAnnualExemptionBtn");
+            if (policyBar && data.fine_policy && data.fine_policy.enabled) {
+                policyBar.hidden = false;
+                if (data.fine_policy.exempt_all) {
+                    policyText.innerHTML = `<strong>Annual Fine Exemption Active</strong> · All late fines for ${currentYear} are waived for this student.`;
+                    policyBtn.textContent = "Revoke Annual Exemption";
+                    policyBtn.onclick = async () => {
+                        if (!confirm("Revoke annual fine exemption for this student?")) return;
+                        try {
+                            const res = await window.authenticatedFetch("/fees/student-fine-waiver", {
+                                method: "PUT",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                    academic_year: currentYear,
+                                    student_id: Number(currentStudent.student_id),
+                                    fee_type: "*",
+                                    period: "ALL",
+                                    waived: false
+                                })
+                            });
+                            if (!res.ok) {
+                                const err = await res.json();
+                                throw new Error(err.detail || "Unable to revoke exemption.");
+                            }
+                            listDirty = true;
+                            notifyFeesUpdated();
+                            await loadStudentDetail();
+                        } catch (e) {
+                            alert(e.message);
+                        }
+                    };
+                } else {
+                    policyText.innerHTML = `<strong>Late Fine Policy Active</strong> · Late fines charged after due date.`;
+                    policyBtn.textContent = "Exempt All Fines for Year";
+                    policyBtn.onclick = async () => {
+                        const reason = prompt("Enter reason for annual late fine exemption:");
+                        if (!reason || !reason.trim()) return;
+                        try {
+                            const res = await window.authenticatedFetch("/fees/student-fine-waiver", {
+                                method: "PUT",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                    academic_year: currentYear,
+                                    student_id: Number(currentStudent.student_id),
+                                    fee_type: "*",
+                                    period: "ALL",
+                                    waived: true,
+                                    reason: reason.trim()
+                                })
+                            });
+                            if (!res.ok) {
+                                const err = await res.json();
+                                throw new Error(err.detail || "Unable to exempt fines.");
+                            }
+                            listDirty = true;
+                            notifyFeesUpdated();
+                            await loadStudentDetail();
+                        } catch (e) {
+                            alert(e.message);
+                        }
+                    };
+                }
+            } else if (policyBar) {
+                policyBar.hidden = true;
+            }
+
             renderSchedule(data.schedule || []);
             renderOtherFees(data.other_fees || []);
             renderHistory(data.payments || []);
         } catch (error) {
             console.error("Unable to load payment history:", error);
             showError(`Unable to load payment history: ${error.message}`);
-            messageRow(scheduleBody, 9, "Fee schedule could not be loaded.");
+            messageRow(scheduleBody, 10, "Fee schedule could not be loaded.");
             messageRow(otherFeesBody, 9, "Other fees could not be loaded.");
-            messageRow(historyBody, 7, "Payment history could not be loaded.");
+            messageRow(historyBody, 8, "Payment history could not be loaded.");
         }
     }
 
@@ -146,14 +219,106 @@
     function openPaymentDialog(info) {
         editing = info;
         dialogError.hidden = true;
-        field("paymentDialogTitle").textContent = `Update payment · ${info.label}`;
-        field("paymentDialogInfo").textContent = `${info.feeType} · Amount due ${money(info.due)}`;
-        field("paymentStatus").value = info.status === "Partial" ? "Partial" : "Paid";
-        field("paymentAmount").value = info.status === "Partial" ? info.paid : "";
-        field("paymentAmount").max = String(info.due);
-        field("paymentDate").value = info.paymentDate || todayIso();
-        field("paymentMode").value = info.mode || "Cash";
-        field("paymentRemarks").value = info.remarks || "";
+        field("paymentDialogTitle").textContent = `Record payment · ${info.label}`;
+        field("paymentDialogInfo").textContent = `${info.feeType} (${info.label})`;
+
+        const isMonthly = Boolean(info.period && info.period !== "ALL" && !info.period.startsWith("ALL"));
+        const baseAmount = Number(info.baseAmount !== undefined ? info.baseAmount : (info.due || 0));
+        const lateFee = Number(info.lateFee || 0);
+        const previouslyPaid = Number(info.paid || 0);
+        const advance = Number(info.advanceApplied || 0);
+
+        const waiverSection = field("dialogWaiverSection");
+        const waiveCheckbox = field("dialogWaiveFine");
+        if (isMonthly && (lateFee > 0 || info.fine > 0)) {
+            waiverSection.hidden = false;
+            waiveCheckbox.checked = Boolean(info.fineWaived);
+        } else {
+            waiverSection.hidden = true;
+            waiveCheckbox.checked = false;
+        }
+
+        function syncBreakdown() {
+            const isWaived = isMonthly && waiveCheckbox.checked;
+            const appliedFine = isWaived ? 0 : Number(info.fine || 0);
+            const waivedAmount = isWaived ? Number(info.fine > 0 ? info.fine : lateFee) : 0;
+            const curTotalDue = baseAmount + appliedFine;
+            const curRemaining = Math.max(curTotalDue - previouslyPaid - advance, 0);
+
+            field("dialogBaseFee").textContent = money(baseAmount);
+
+            const lateFineRow = field("dialogLateFineRow");
+            if (lateFee > 0 || info.fine > 0) {
+                lateFineRow.hidden = false;
+                field("dialogLateFine").textContent = money(info.fine > 0 ? info.fine : lateFee);
+            } else {
+                lateFineRow.hidden = true;
+            }
+
+            const fineWaivedRow = field("dialogFineWaivedRow");
+            if (waivedAmount > 0) {
+                fineWaivedRow.hidden = false;
+                field("dialogFineWaived").textContent = `-${money(waivedAmount)}`;
+            } else {
+                fineWaivedRow.hidden = true;
+            }
+
+            field("dialogTotalDue").textContent = money(curTotalDue);
+            field("dialogPreviouslyPaid").textContent = money(previouslyPaid);
+            field("dialogRemainingBalance").textContent = money(curRemaining);
+
+            const advanceRow = field("dialogAdvanceRow");
+            if (advance > 0) {
+                advanceRow.hidden = false;
+                field("dialogAdvanceCredit").textContent = money(advance);
+            } else {
+                advanceRow.hidden = true;
+            }
+
+            if (field("paymentStatus").value === "Partial") {
+                field("paymentAmount").value = curRemaining > 0 ? curRemaining : "";
+            }
+            field("paymentAmount").max = String(curTotalDue);
+        }
+
+        waiveCheckbox.onchange = syncBreakdown;
+        syncBreakdown();
+
+        const txnsBox = field("dialogPreviousTxns");
+        const txnsList = field("dialogTxnList");
+        txnsList.replaceChildren();
+        const periodPayments = (latestPaymentData?.payments || []).filter(
+            p => (p.fee_period === info.period || p.month === info.label) && p.fee_type === info.feeType
+        );
+        if (periodPayments.length > 0) {
+            txnsBox.hidden = false;
+            periodPayments.forEach(p => {
+                const li = document.createElement("li");
+                li.style.padding = "3px 0";
+                li.style.borderBottom = "1px solid #f0f0f0";
+                li.style.display = "flex";
+                li.style.justifyContent = "space-between";
+                const isRev = p.status === "Reversed" || p.is_reversed;
+                li.innerHTML = `<span>${formatDate(p.payment_date)} · ${p.payment_mode || 'Cash'}: <strong>${money(p.amount_paid)}</strong>${isRev ? ' <span style="color:#c55a52;">(Reversed)</span>' : ''}</span>`;
+                txnsList.appendChild(li);
+            });
+        } else {
+            txnsBox.hidden = true;
+        }
+
+        const initialRemaining = info.remainingBalance !== undefined ? Number(info.remainingBalance) : Math.max(Number(info.due || 0) - previouslyPaid, 0);
+        if (initialRemaining <= 0 && previouslyPaid > 0) {
+            field("paymentStatus").value = "Paid";
+        } else if (previouslyPaid > 0) {
+            field("paymentStatus").value = "Partial";
+        } else {
+            field("paymentStatus").value = "Paid";
+        }
+
+        field("paymentAmount").value = initialRemaining > 0 ? initialRemaining : "";
+        field("paymentDate").value = todayIso();
+        field("paymentMode").value = "Cash";
+        field("paymentRemarks").value = "";
         syncDialogFields();
         dialog.showModal();
     }
@@ -166,6 +331,8 @@
         event.preventDefault();
         if (!editing || !currentStudent) return;
         const status = field("paymentStatus").value;
+        const idempKey = "idemp_" + Date.now() + "_" + Math.random().toString(36).slice(2, 9);
+        const isMonthly = Boolean(editing.period && editing.period !== "ALL" && !editing.period.startsWith("ALL"));
         const body = {
             academic_year: currentYear,
             student_id: Number(currentStudent.student_id),
@@ -177,9 +344,12 @@
             payment_date: status === "Pending" ? null : field("paymentDate").value || null,
             payment_mode: status === "Pending" ? null : field("paymentMode").value,
             remarks: status === "Pending" ? null : field("paymentRemarks").value.trim() || null,
+            idempotency_key: idempKey,
+            waive_fine: (isMonthly && !field("dialogWaiverSection").hidden) ? field("dialogWaiveFine").checked : null,
         };
         const saveButton = field("paymentSave");
         saveButton.disabled = true;
+        saveButton.textContent = "Saving…";
         try {
             const response = await window.authenticatedFetch("/fees/student-payments", {
                 method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -194,6 +364,7 @@
             dialogError.textContent = error.message; dialogError.hidden = false;
         } finally {
             saveButton.disabled = false;
+            saveButton.textContent = "Save";
         }
     });
 
@@ -205,21 +376,153 @@
         return cell;
     }
 
+    function displayRemarks(value) {
+        // The backend currently keeps actor and idempotency markers in the
+        // remarks field for duplicate detection/audit context. They are
+        // internal metadata, not an administrator-entered receipt remark.
+        // Preserve the stored value and any meaningful text (including a
+        // reversal annotation), but do not expose those markers in the UI.
+        const visible = String(value || "")
+            .replace(/\s*\[by:[^\]]*\]/gi, "")
+            .replace(/\s*\[idemp:[^\]]*\]/gi, "")
+            .replace(/\s+\|\s*$/, "")
+            .trim();
+        return visible || "—";
+    }
+
     function renderSchedule(schedule) {
         scheduleBody.replaceChildren();
-        if (!schedule.length) { messageRow(scheduleBody, 9, "No monthly fee is set in Fee Structure for this class."); return; }
+        if (!schedule.length) { messageRow(scheduleBody, 10, "No monthly fee is set in Fee Structure for this class."); return; }
         schedule.forEach(item => {
             const row = document.createElement("tr");
-            [item.period, item.fee_type, money(item.amount), money(item.paid_amount),
-             item.due_date ? formatDate(item.due_date) : "—"].forEach(value => {
+            
+            // Month, Fee Head, Base Fee
+            [item.period, item.fee_type, money(item.amount)].forEach(value => {
+                const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
+            });
+
+            // Late fine cell with interactive Waive / Charge controls
+            const fineCell = document.createElement("td");
+            if (item.late_fee <= 0) {
+                fineCell.textContent = "—";
+            } else if (item.fine_waived) {
+                const badge = document.createElement("span");
+                badge.className = "status-badge";
+                badge.style.background = "#e8f0e6";
+                badge.style.color = "#2e6a38";
+                badge.style.fontSize = "11px";
+                badge.textContent = "Waived";
+                fineCell.appendChild(badge);
+
+                if (item.waived_month) {
+                    const unwaiveBtn = document.createElement("button");
+                    unwaiveBtn.type = "button";
+                    unwaiveBtn.className = "head-action-btn";
+                    unwaiveBtn.style.fontSize = "11px";
+                    unwaiveBtn.style.padding = "1px 5px";
+                    unwaiveBtn.style.marginLeft = "4px";
+                    unwaiveBtn.textContent = "Charge";
+                    unwaiveBtn.title = "Remove waiver and charge late fine";
+                    unwaiveBtn.addEventListener("click", async () => {
+                        if (!confirm(`Remove fine waiver for ${item.period}?`)) return;
+                        try {
+                            const res = await window.authenticatedFetch("/fees/student-fine-waiver", {
+                                method: "PUT",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                    academic_year: currentYear,
+                                    student_id: Number(currentStudent.student_id),
+                                    fee_type: item.fee_type,
+                                    period: item.period_key,
+                                    waived: false
+                                })
+                            });
+                            if (!res.ok) {
+                                const err = await res.json();
+                                throw new Error(err.detail || "Unable to remove waiver.");
+                            }
+                            listDirty = true;
+                            notifyFeesUpdated();
+                            await loadStudentDetail();
+                        } catch (e) {
+                            alert(e.message);
+                        }
+                    });
+                    fineCell.appendChild(unwaiveBtn);
+                }
+            } else if (item.fine > 0) {
+                const fineVal = document.createElement("span");
+                fineVal.style.color = "#a83232";
+                fineVal.style.fontWeight = "600";
+                fineVal.textContent = money(item.fine);
+                fineCell.appendChild(fineVal);
+
+                const waiveBtn = document.createElement("button");
+                waiveBtn.type = "button";
+                waiveBtn.className = "head-action-btn";
+                waiveBtn.style.fontSize = "11px";
+                waiveBtn.style.padding = "1px 5px";
+                waiveBtn.style.marginLeft = "4px";
+                waiveBtn.textContent = "Waive";
+                waiveBtn.title = "Waive late fine for this month";
+                waiveBtn.addEventListener("click", async () => {
+                    const reason = prompt(`Enter reason for waiving fine of ${money(item.fine)} for ${item.period}:`);
+                    if (!reason || !reason.trim()) return;
+                    try {
+                        const res = await window.authenticatedFetch("/fees/student-fine-waiver", {
+                            method: "PUT",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                academic_year: currentYear,
+                                student_id: Number(currentStudent.student_id),
+                                fee_type: item.fee_type,
+                                period: item.period_key,
+                                waived: true,
+                                reason: reason.trim()
+                            })
+                        });
+                        if (!res.ok) {
+                            const err = await res.json();
+                            throw new Error(err.detail || "Unable to waive fine.");
+                        }
+                        listDirty = true;
+                        notifyFeesUpdated();
+                        await loadStudentDetail();
+                    } catch (e) {
+                        alert(e.message);
+                    }
+                });
+                fineCell.appendChild(waiveBtn);
+            } else {
+                fineCell.textContent = "—";
+            }
+            row.appendChild(fineCell);
+
+            // Paid, Due Date
+            [money(item.paid_amount), item.due_date ? formatDate(item.due_date) : "—"].forEach(value => {
                 const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
             });
             const statusCell = document.createElement("td"); statusCell.appendChild(statusBadge(item.status)); row.appendChild(statusCell);
             [item.payment_date ? formatDate(item.payment_date) : "—", item.payment_mode || "—"].forEach(value => {
                 const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
             });
-            row.appendChild(updateButton({ label: item.period, feeType: item.fee_type, period: item.period_key, due: item.amount,
-                status: item.status, paid: item.paid_amount, paymentDate: item.payment_date, mode: item.payment_mode, remarks: item.remarks }));
+            row.appendChild(updateButton({
+                label: item.period,
+                feeType: item.fee_type,
+                period: item.period_key,
+                baseAmount: item.amount,
+                lateFee: item.late_fee,
+                fine: item.fine,
+                fineWaived: item.fine_waived,
+                due: item.total_due,
+                status: item.status,
+                paid: item.paid_amount,
+                remainingBalance: item.remaining_balance,
+                advanceApplied: item.advance_applied,
+                paymentDate: item.payment_date,
+                mode: item.payment_mode,
+                remarks: item.remarks
+            }));
             scheduleBody.appendChild(row);
         });
     }
@@ -230,7 +533,12 @@
         fees.forEach(fee => {
             const row = document.createElement("tr");
             const frequency = `${frequencyLabels[fee.frequency] || fee.frequency}${fee.installments > 1 ? ` · ${money(fee.unit_amount)} × ${fee.installments}` : ""}`;
-            [fee.fee_type, frequency, money(fee.total_amount), money(fee.paid_amount),
+            
+            const nameCell = document.createElement("td");
+            nameCell.innerHTML = fee.is_historical ? `${fee.fee_type} <span style="font-size:11px;color:#8b6b23;background:#faf3e0;padding:1px 5px;border-radius:3px;margin-left:4px;">Archived</span>` : fee.fee_type;
+            row.appendChild(nameCell);
+
+            [frequency, money(fee.total_amount), money(fee.paid_amount),
              fee.due_date ? formatDate(fee.due_date) : "—"].forEach(value => {
                 const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
             });
@@ -238,22 +546,95 @@
             [fee.payment_date ? formatDate(fee.payment_date) : "—", fee.payment_mode || "—"].forEach(value => {
                 const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
             });
-            row.appendChild(updateButton({ label: fee.fee_type, feeType: fee.fee_type, period: fee.period_key, due: fee.total_amount,
-                status: fee.status, paid: fee.paid_amount, paymentDate: fee.payment_date, mode: fee.payment_mode, remarks: fee.remarks }));
+            row.appendChild(updateButton({
+                label: fee.fee_type,
+                feeType: fee.fee_type,
+                period: fee.period_key,
+                baseAmount: fee.total_amount,
+                due: fee.total_due,
+                status: fee.status,
+                paid: fee.paid_amount,
+                remainingBalance: fee.remaining_balance,
+                paymentDate: fee.payment_date,
+                mode: fee.payment_mode,
+                remarks: fee.remarks
+            }));
             otherFeesBody.appendChild(row);
         });
     }
 
     function renderHistory(payments) {
         historyBody.replaceChildren();
-        if (!payments.length) { messageRow(historyBody, 7, "No payments recorded yet for the fees currently set in Fee Structure."); return; }
+        if (!payments.length) { messageRow(historyBody, 8, "No payments recorded yet for the fees currently set in Fee Structure."); return; }
         payments.forEach(payment => {
             const row = document.createElement("tr");
+            const isRev = payment.status === "Reversed" || payment.is_reversed;
+            if (isRev) {
+                row.style.opacity = "0.75";
+                row.style.backgroundColor = "#faf8f7";
+            }
             [payment.month, payment.fee_type, money(payment.amount_paid), formatDate(payment.payment_date), payment.payment_mode || "—"].forEach(value => {
                 const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
             });
-            const statusCell = document.createElement("td"); statusCell.appendChild(statusBadge(payment.status)); row.appendChild(statusCell);
-            const remarks = document.createElement("td"); remarks.textContent = payment.remarks || "—"; row.appendChild(remarks);
+            const statusCell = document.createElement("td");
+            if (isRev) {
+                const badge = document.createElement("span");
+                badge.className = "status-badge status-pending";
+                badge.style.background = "#e5d0cf";
+                badge.style.color = "#7a2720";
+                badge.textContent = "Reversed";
+                statusCell.appendChild(badge);
+            } else {
+                statusCell.appendChild(statusBadge(payment.status));
+            }
+            row.appendChild(statusCell);
+
+            const remarks = document.createElement("td");
+            remarks.textContent = displayRemarks(payment.remarks);
+            if (isRev) {
+                remarks.style.color = "#7a2720";
+                remarks.style.fontSize = "12px";
+            }
+            row.appendChild(remarks);
+
+            const actionCell = document.createElement("td");
+            if (!isRev && payment.payment_id) {
+                const revBtn = document.createElement("button");
+                revBtn.type = "button";
+                revBtn.className = "view-students-btn";
+                revBtn.style.padding = "4px 8px";
+                revBtn.style.fontSize = "12px";
+                revBtn.style.background = "#f4f1ee";
+                revBtn.style.color = "#8b3a32";
+                revBtn.style.borderColor = "#dfc8c4";
+                revBtn.textContent = "Reverse";
+                revBtn.addEventListener("click", async () => {
+                    const reason = window.prompt(`Enter reason for reversing payment of ${money(payment.amount_paid)}:`);
+                    if (!reason || !reason.trim()) return;
+                    revBtn.disabled = true;
+                    try {
+                        const res = await window.authenticatedFetch(`/fees/student-payments/${payment.payment_id}/reverse`, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ reason: reason.trim() }),
+                        });
+                        const data = await res.json();
+                        if (!res.ok) throw new Error(data.detail || "Unable to reverse payment.");
+                        listDirty = true;
+                        notifyFeesUpdated();
+                        await loadStudentDetail();
+                    } catch (err) {
+                        alert(err.message || "Failed to reverse payment.");
+                    } finally {
+                        revBtn.disabled = false;
+                    }
+                });
+                actionCell.appendChild(revBtn);
+            } else {
+                actionCell.textContent = "—";
+            }
+            row.appendChild(actionCell);
+
             historyBody.appendChild(row);
         });
     }
