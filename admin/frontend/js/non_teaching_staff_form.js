@@ -141,7 +141,14 @@ document.addEventListener("DOMContentLoaded", function () {
     // FORM SUBMISSION
     // =====================================
 
-    staffForm.addEventListener("submit", function (event) {
+    function convertDate(dateString) {
+        if (!dateString) return null;
+        const match = dateString.trim().match(/^(\d{2})-(\d{2})-(\d{4})$/);
+        if (!match) return null;
+        return `${match[3]}-${match[2]}-${match[1]}`;
+    }
+
+    staffForm.addEventListener("submit", async function (event) {
 
         event.preventDefault();
 
@@ -150,57 +157,86 @@ document.addEventListener("DOMContentLoaded", function () {
             return;
         }
 
-        const formData = new FormData(staffForm);
+        if (!window.api || typeof window.api.post !== "function") {
+            alert("API client is unavailable. Please reload the page.");
+            return;
+        }
 
+        const formData = new FormData(staffForm);
         const staffData = Object.fromEntries(formData.entries());
 
+        const post = staffData.designation === "Other"
+            ? (staffData.other_designation || "").trim()
+            : (staffData.designation || "").trim();
 
-        // Use custom designation if Other is selected
+        const dateOfBirth = convertDate(staffData.dob);
+        const dateOfJoining = convertDate(staffData.joining_date);
 
-        if (staffData.designation === "Other") {
-
-            staffData.designation =
-                staffData.other_designation.trim();
-
+        if (staffData.dob && !dateOfBirth) {
+            alert("Please enter Date of Birth in DD-MM-YYYY format.");
+            return;
         }
 
-        delete staffData.other_designation;
-
-
-        // Convert date strings into ISO format for future backend use
-
-        function convertDate(dateString) {
-
-            if (!dateString) return "";
-
-            const parts = dateString.split("-");
-
-            return parts[2] + "-" + parts[1] + "-" + parts[0];
-
+        if (!dateOfJoining) {
+            alert("Please enter Joining Date in DD-MM-YYYY format.");
+            return;
         }
 
-        if (staffData.dob) {
-            staffData.dob = convertDate(staffData.dob);
+        const payload = {
+            full_name: (staffData.full_name || "").trim(),
+            post,
+            department: (staffData.department || "").trim() || null,
+            gender: (staffData.gender || "").trim() || "Male",
+            phone: (staffData.phone || "").trim(),
+            email: (staffData.email || "").trim(),
+            blood_group: (staffData.blood_group || "").trim() || null,
+            street: (staffData.address || "").trim() || null,
+            city: null,
+            state: null,
+            pincode: null,
+            category: null,
+            qualification: null,
+            cl: null,
+            date_of_birth: dateOfBirth,
+            date_of_joining: dateOfJoining
+        };
+
+        const submitBtn = staffForm.querySelector('button[type="submit"]');
+        const originalText = submitBtn ? submitBtn.textContent : "";
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Registering...";
         }
 
-        if (staffData.joining_date) {
-            staffData.joining_date = convertDate(staffData.joining_date);
+        try {
+            const response = await window.api.post("/non-teaching-staff", payload);
+            let res = null;
+            try {
+                res = await response.json();
+            } catch {
+                res = null;
+            }
+
+            if (!response.ok) {
+                const detail = res && typeof res.detail === "string"
+                    ? res.detail
+                    : Array.isArray(res?.detail)
+                        ? res.detail.map(err => err.msg || "Validation error").join(", ")
+                        : `Failed to register non-teaching staff (HTTP ${response.status}).`;
+                throw new Error(detail);
+            }
+
+            alert((res && res.message) || "Non-teaching staff member added successfully!");
+            window.location.href = "non_teaching_staff.html";
+        } catch (error) {
+            console.error("Non-teaching staff registration error:", error);
+            alert((error && error.message) || "Failed to register non-teaching staff.");
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = originalText;
+            }
         }
-
-
-        console.log(
-            "Non-Teaching Staff Registration:",
-            staffData
-        );
-
-
-        alert(
-            "Form validated successfully!\n\n" +
-            "Staff Name: " + staffData.full_name +
-            "\nJob Role: " + staffData.designation +
-            "\nDepartment: " + staffData.department +
-            "\n\nDatabase integration will be added next."
-        );
 
     });
 
