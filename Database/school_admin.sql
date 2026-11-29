@@ -102,20 +102,6 @@ CREATE TABLE exam_results (
 
 
 -- ========================================
--- NOTICES
--- ========================================
-
-CREATE TABLE notices (
-    notice_id  INT PRIMARY KEY AUTO_INCREMENT,
-    title      VARCHAR(200) NOT NULL,
-    content    TEXT NOT NULL,
-    category   ENUM('General', 'Academic', 'Event', 'Holiday', 'Urgent') NOT NULL DEFAULT 'General',
-    is_active  BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-
--- ========================================
 -- TIMETABLE
 -- ========================================
 
@@ -135,17 +121,23 @@ CREATE TABLE timetable (
 
 
 -- ========================================
--- CALENDAR EVENTS
+-- CALENDAR EVENTS & NOTICES
 -- ========================================
 
 CREATE TABLE calendar_events (
-    event_id    INT PRIMARY KEY AUTO_INCREMENT,
-    title       VARCHAR(200) NOT NULL,
-    description TEXT,
-    event_date  DATE NOT NULL,
-    end_date    DATE,
-    event_type  ENUM('Holiday', 'Exam', 'Event', 'Meeting', 'Other') NOT NULL DEFAULT 'Event',
-    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    event_id         INT PRIMARY KEY AUTO_INCREMENT,
+    title            VARCHAR(200) NOT NULL,
+    description      TEXT,
+    start_date       DATE NOT NULL,
+    end_date         DATE,
+    event_type       ENUM('Holiday', 'Exam', 'Event', 'Meeting', 'Other') NOT NULL DEFAULT 'Event',
+    category         ENUM('general', 'academic', 'event', 'holiday', 'meeting', 'urgent') NOT NULL DEFAULT 'event',
+    is_urgent        BOOLEAN NOT NULL DEFAULT FALSE,
+    is_pinned        BOOLEAN NOT NULL DEFAULT FALSE,
+    published_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    show_on_calendar BOOLEAN NOT NULL DEFAULT TRUE,
+    audience         ENUM('all', 'students', 'teachers', 'staff', 'parents') NOT NULL DEFAULT 'all',
+    created_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 

@@ -32,7 +32,6 @@ from routers.subjects import router as subjects_router
 from routers.attendance import router as attendance_router
 from routers.fees import router as fees_router
 from routers.exams import router as exams_router
-from routers.notices import router as notices_router
 from routers.timetable import router as timetable_router
 from routers.calendar import router as calendar_router
 from routers.settings import router as settings_router
@@ -316,7 +315,6 @@ admin_routers = [
     attendance_router,
     fees_router,
     exams_router,
-    notices_router,
     timetable_router,
     calendar_router,
     settings_router,

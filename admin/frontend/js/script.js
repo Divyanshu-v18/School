@@ -19,10 +19,69 @@ if (typeof window.API_BASE_URL === "undefined") {
 
 const notificationBtn = document.getElementById("notificationBtn");
 
+window.updateUrgentBellBadge = function (urgentItems) {
+    if (!notificationBtn) return;
+    const count = Array.isArray(urgentItems) ? urgentItems.length : Number(urgentItems || 0);
+    let badge = notificationBtn.querySelector(".urgent-bell-badge");
+    const dot = notificationBtn.querySelector(".notification-dot");
+
+    if (count > 0) {
+        if (dot) dot.style.display = "none";
+        if (!badge) {
+            badge = document.createElement("span");
+            badge.className = "urgent-bell-badge";
+            badge.style.cssText =
+                "position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;" +
+                "padding:0 4px;border-radius:999px;background:#dc2626;color:#fff;" +
+                "font-size:10px;font-weight:700;line-height:17px;text-align:center;" +
+                "box-shadow:0 0 0 2px #fff;";
+            notificationBtn.style.position = "relative";
+            notificationBtn.appendChild(badge);
+        }
+        badge.textContent = count > 99 ? "99+" : String(count);
+        notificationBtn.title = `${count} urgent notice${count === 1 ? "" : "s"}`;
+    } else {
+        if (badge) badge.remove();
+        if (dot) dot.style.display = "none";
+        notificationBtn.title = "Notifications";
+    }
+};
+
 if (notificationBtn) {
+    let urgentSummaryItems = [];
+
     notificationBtn.addEventListener("click", () => {
-        alert("No new notifications.");
+        if (urgentSummaryItems.length > 0) {
+            const lines = urgentSummaryItems
+                .slice(0, 5)
+                .map((item) => `• ${item.title} (${item.start_date || ""})`);
+            alert(`Urgent Notices (${urgentSummaryItems.length}):\n\n${lines.join("\n")}`);
+        } else {
+            alert("No urgent notifications.");
+        }
     });
+
+    // Populate urgent badge on authenticated pages
+    const pathname = window.location.pathname.toLowerCase();
+    const isLogin =
+        pathname.endsWith("login.html") ||
+        pathname.endsWith("/login") ||
+        pathname === "/" ||
+        pathname.endsWith("/html/");
+
+    if (!isLogin && typeof window.authenticatedFetch === "function") {
+        const apiBase = (window.API_BASE_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+        window.authenticatedFetch(`${apiBase}/calendar/events`)
+            .then((res) => (res.ok ? res.json() : []))
+            .then((events) => {
+                if (!Array.isArray(events)) return;
+                urgentSummaryItems = events.filter(
+                    (e) => e.is_urgent || String(e.category || "").toLowerCase() === "urgent"
+                );
+                window.updateUrgentBellBadge(urgentSummaryItems);
+            })
+            .catch(() => {});
+    }
 }
 
 
@@ -56,7 +115,7 @@ if (notificationBtn) {
         "attendance.html": ["admin", "teacher"], "student.html": ["admin", "teacher", "staff"],
         "teacher.html": ["admin", "teacher", "staff"], "non_teaching_staff.html": ["admin", "teacher", "staff"], "non_teaching_staff_details.html": ["admin", "teacher", "staff"], "non_teaching_staff_form.html": ["admin", "staff"], "registration.html": ["admin", "staff"], "subject.html": ["admin", "teacher", "staff"],
         "timetable.html": ["admin", "teacher", "staff"], "calendar.html": ["admin", "teacher", "staff"],
-        "notice.html": ["admin", "teacher", "staff"], "exam.html": ["admin", "teacher"],
+        "exam.html": ["admin", "teacher"],
         "help.html": ["admin", "teacher", "staff"], "class.html": ["admin"],
         "class_details.html": ["admin"], "section_details.html": ["admin"],
         "student_details.html": ["admin"], "teacher_details.html": ["admin"],
