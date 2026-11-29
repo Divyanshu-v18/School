@@ -7,7 +7,6 @@
     "use strict";
 
     // DOM Elements
-    const addStaffBtn = document.getElementById("addStaffBtn");
     const staffSearch = document.getElementById("staffSearch");
     const departmentFilter = document.getElementById("departmentFilter");
     const postFilter = document.getElementById("staffPostFilter");
@@ -23,11 +22,9 @@
 
     // Modals
     const staffInfoModal = document.getElementById("staffInfoModal");
-    const addStaffModal = document.getElementById("addStaffModal");
     const editStaffModal = document.getElementById("editStaffModal");
 
     // Forms
-    const addStaffForm = document.getElementById("addStaffForm");
     const editStaffForm = document.getElementById("editStaffForm");
 
     let staffList = [];
@@ -48,9 +45,33 @@
         document.body.style.overflow = "";
     }
 
+    async function apiJson(method, endpoint, data) {
+        const response = data !== undefined
+            ? await window.api[method](endpoint, data)
+            : await window.api[method](endpoint);
+
+        let payload = null;
+        try {
+            payload = await response.json();
+        } catch {
+            payload = null;
+        }
+
+        if (!response.ok) {
+            const detail = payload && typeof payload.detail === "string"
+                ? payload.detail
+                : Array.isArray(payload?.detail)
+                    ? payload.detail.map(err => err.msg || "Validation error").join(", ")
+                    : `Request failed (HTTP ${response.status})`;
+            throw new Error(detail);
+        }
+
+        return payload;
+    }
+
     function showTableMessage(message) {
         if (!staffTableBody) return;
-        staffTableBody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 36px; color: #70776c;">${escapeHtml(message)}</td></tr>`;
+        staffTableBody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 36px; color: #70776c;">${escapeHtml(message)}</td></tr>`;
         if (resultCount) resultCount.textContent = "";
     }
 
@@ -136,7 +157,7 @@
     async function loadStaff() {
         showTableMessage("Loading non-teaching staff records...");
         try {
-            const data = await window.api.get("/non-teaching-staff");
+            const data = await apiJson("get", "/non-teaching-staff");
             staffList = Array.isArray(data) ? data : [];
             updateStats();
             populatePostFilter();
@@ -168,26 +189,11 @@
             idCell.appendChild(strongId);
             row.appendChild(idCell);
 
-            // 2. Name & Avatar Cell
+            // 2. Employee Name
             const nameCell = document.createElement("td");
-            const userCellWrap = document.createElement("div");
-            userCellWrap.className = "staff-user-cell";
-
-            const initials = (staff.full_name || "S").split(" ").map(w => w[0]).slice(0, 2).join("").toUpperCase();
-            const avatar = document.createElement("div");
-            avatar.className = "staff-avatar";
-            avatar.textContent = initials;
-
-            const textWrap = document.createElement("div");
-            textWrap.className = "staff-text";
             const strongName = document.createElement("strong");
-            strongName.textContent = staff.full_name;
-            const spanEmail = document.createElement("span");
-            spanEmail.textContent = staff.email || staff.qualification || "-";
-
-            textWrap.append(strongName, spanEmail);
-            userCellWrap.append(avatar, textWrap);
-            nameCell.appendChild(userCellWrap);
+            strongName.textContent = staff.full_name || "-";
+            nameCell.appendChild(strongName);
             row.appendChild(nameCell);
 
             // 3. Phone
@@ -209,18 +215,7 @@
             deptCell.appendChild(deptBadge);
             row.appendChild(deptCell);
 
-            // 6. Status
-            const statusCell = document.createElement("td");
-            const statusBadge = document.createElement("span");
-            statusBadge.className = "dept-badge";
-            statusBadge.style.background = "#ecfdf5";
-            statusBadge.style.color = "#047857";
-            statusBadge.style.borderColor = "#a7f3d0";
-            statusBadge.textContent = staff.status || "Active";
-            statusCell.appendChild(statusBadge);
-            row.appendChild(statusCell);
-
-            // 7. Actions
+            // 6. Actions
             const actionCell = document.createElement("td");
             actionCell.className = "staff-actions";
             actionCell.style.textAlign = "right";
@@ -238,19 +233,13 @@
             editBtn.textContent = "Edit";
             editBtn.addEventListener("click", () => editStaff(staff.staff_key));
 
-            const salaryBtn = document.createElement("a");
-            salaryBtn.href = "salary.html";
-            salaryBtn.className = "salary-btn";
-            salaryBtn.title = "Manage Salary in Salary Section";
-            salaryBtn.textContent = "Salary";
-
             const delBtn = document.createElement("button");
             delBtn.type = "button";
             delBtn.className = "delete-btn";
             delBtn.textContent = "Delete";
             delBtn.addEventListener("click", () => deleteStaff(staff.staff_key, staff.full_name));
 
-            actionCell.append(infoBtn, editBtn, salaryBtn, delBtn);
+            actionCell.append(infoBtn, editBtn, delBtn);
             row.appendChild(actionCell);
 
             staffTableBody.appendChild(row);
@@ -265,39 +254,14 @@
        VIEW & EDIT MODAL HANDLERS
        ========================================================================== */
 
-    async function viewStaffInfo(staffKey) {
-        try {
-            const data = await window.api.get(`/non-teaching-staff/${encodeURIComponent(staffKey)}`);
-            if (!data) return;
-
-            const initials = (data.full_name || "N").split(" ").map(w => w[0]).slice(0, 2).join("").toUpperCase();
-            document.getElementById("modalInfoAvatar").textContent = initials;
-            document.getElementById("modalInfoName").textContent = data.full_name;
-            document.getElementById("modalInfoPostDept").textContent = `${data.post} • ${data.department}`;
-
-            document.getElementById("modalInfoStaffId").textContent = data.staff_id;
-            document.getElementById("modalInfoGender").textContent = data.gender || "Male";
-            document.getElementById("modalInfoPhone").textContent = data.phone || "-";
-            document.getElementById("modalInfoEmail").textContent = data.email || "-";
-            document.getElementById("modalInfoQualification").textContent = data.qualification || "-";
-            document.getElementById("modalInfoDoj").textContent = data.date_of_joining || "-";
-            document.getElementById("modalInfoCl").textContent = `${data.cl_balance ?? 12} Days`;
-            document.getElementById("modalInfoStatus").textContent = data.professional?.status || "Active";
-
-            const addr = data.address || {};
-            const fullAddr = [addr.house_no, addr.street, addr.city, addr.state, addr.pincode].filter(Boolean).join(", ");
-            document.getElementById("modalInfoAddress").textContent = fullAddr || "Campus Staff Quarters, New Delhi";
-
-            openModal(staffInfoModal);
-        } catch (error) {
-            console.error("Error viewing staff info:", error);
-            alert("Could not load details for this staff member.");
-        }
+    function viewStaffInfo(staffKey) {
+        if (!staffKey) return;
+        window.location.href = `non_teaching_staff_details.html?staff_key=${encodeURIComponent(staffKey)}`;
     }
 
     async function editStaff(staffKey) {
         try {
-            const data = await window.api.get(`/non-teaching-staff/${encodeURIComponent(staffKey)}`);
+            const data = await apiJson("get", `/non-teaching-staff/${encodeURIComponent(staffKey)}`);
             if (!data) return;
 
             document.getElementById("editStaffKey").value = data.staff_key;
@@ -332,7 +296,7 @@
                 countdownSeconds: 3,
                 onConfirm: async () => {
                     try {
-                        await window.api.delete(`/non-teaching-staff/${encodeURIComponent(staffKey)}`);
+                        await apiJson("delete", `/non-teaching-staff/${encodeURIComponent(staffKey)}`);
                         alert("Staff member deleted successfully.");
                         await loadStaff();
                     } catch (error) {
@@ -343,7 +307,7 @@
             });
         } else {
             if (confirm(`Are you sure you want to permanently delete ${staffName}?`)) {
-                window.api.delete(`/non-teaching-staff/${encodeURIComponent(staffKey)}`)
+                apiJson("delete", `/non-teaching-staff/${encodeURIComponent(staffKey)}`)
                     .then(() => {
                         alert("Staff member deleted successfully.");
                         loadStaff();
@@ -360,43 +324,6 @@
        FORM SUBMISSION HANDLERS
        ========================================================================== */
 
-    async function handleAddStaffSubmit(e) {
-        e.preventDefault();
-        const saveBtn = document.getElementById("saveStaffBtn");
-        saveBtn.disabled = true;
-        saveBtn.textContent = "Saving...";
-
-        const payload = {
-            full_name: document.getElementById("newFullName").value.trim(),
-            post: document.getElementById("newPost").value.trim(),
-            gender: document.getElementById("newGender").value,
-            phone: document.getElementById("newPhone").value.trim(),
-            email: document.getElementById("newEmail").value.trim(),
-            qualification: document.getElementById("newQualification").value.trim() || "Graduate",
-            street: document.getElementById("newStreet").value.trim() || "Campus Road",
-            city: document.getElementById("newCity").value.trim() || "City",
-            state: "State",
-            pincode: "110001",
-            category: "General",
-            blood_group: "B+",
-            cl: 12
-        };
-
-        try {
-            const res = await window.api.post("/non-teaching-staff", payload);
-            alert(res.message || "Non-teaching staff added successfully!");
-            addStaffForm.reset();
-            closeModal(addStaffModal);
-            await loadStaff();
-        } catch (error) {
-            console.error("Add staff error:", error);
-            alert(error.message || "Failed to add non-teaching staff.");
-        } finally {
-            saveBtn.disabled = false;
-            saveBtn.textContent = "Save Staff Member";
-        }
-    }
-
     async function handleEditStaffSubmit(e) {
         e.preventDefault();
         const staffKey = document.getElementById("editStaffKey").value;
@@ -410,19 +337,19 @@
             gender: document.getElementById("editGender").value,
             phone: document.getElementById("editPhone").value.trim(),
             email: document.getElementById("editEmail").value.trim(),
-            qualification: document.getElementById("editQualification").value.trim() || "Graduate",
-            street: document.getElementById("editStreet").value.trim() || "Campus Road",
-            city: document.getElementById("editCity").value.trim() || "City",
-            state: "State",
-            pincode: "110001",
-            category: "General",
-            blood_group: "B+",
-            cl: 12
+            qualification: document.getElementById("editQualification").value.trim() || null,
+            street: document.getElementById("editStreet").value.trim() || null,
+            city: document.getElementById("editCity").value.trim() || null,
+            state: null,
+            pincode: null,
+            category: null,
+            blood_group: null,
+            cl: null
         };
 
         try {
-            const res = await window.api.put(`/non-teaching-staff/${encodeURIComponent(staffKey)}`, payload);
-            alert(res.message || "Staff details updated successfully!");
+            const res = await apiJson("put", `/non-teaching-staff/${encodeURIComponent(staffKey)}`, payload);
+            alert(res?.message || "Staff details updated successfully!");
             closeModal(editStaffModal);
             await loadStaff();
         } catch (error) {
@@ -450,11 +377,6 @@
             displayStaff(getFilteredStaff());
         });
 
-        addStaffBtn?.addEventListener("click", () => {
-            addStaffForm.reset();
-            openModal(addStaffModal);
-        });
-
         // Close modal buttons
         document.querySelectorAll("[data-close]").forEach(btn => {
             btn.addEventListener("click", () => {
@@ -477,7 +399,6 @@
             }
         });
 
-        if (addStaffForm) addStaffForm.addEventListener("submit", handleAddStaffSubmit);
         if (editStaffForm) editStaffForm.addEventListener("submit", handleEditStaffSubmit);
     }
 

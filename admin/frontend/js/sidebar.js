@@ -53,6 +53,7 @@
         "add_teacher.html": "teacher.html",
         "edit_teacher.html": "teacher.html",
         "teacher_details.html": "teacher.html",
+        "non_teaching_staff_details.html": "non_teaching_staff.html",
         "class_details.html": "class.html",
         "section_details.html": "class.html",
         "fee_class_students.html": "fees.html"

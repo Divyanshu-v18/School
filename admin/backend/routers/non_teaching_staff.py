@@ -92,6 +92,25 @@ def _get_staff_directory_types(cursor) -> dict:
     return directory_types if isinstance(directory_types, dict) else {}
 
 
+def _get_staff_profiles(cursor) -> dict:
+    """Read per-staff metadata (blank optional fields and explicit department)."""
+    profiles = _get_setting(cursor, "non_teaching_staff_profiles", default={})
+    return profiles if isinstance(profiles, dict) else {}
+
+
+def _is_blank(val) -> bool:
+    return val is None or (isinstance(val, str) and not val.strip())
+
+
+def _collect_blank_fields(staff: NonTeachingStaffIn) -> list[str]:
+    optional_fields = (
+        "date_of_birth", "category", "blood_group",
+        "house_no", "street", "city", "state", "pincode",
+        "date_of_joining", "joining_no", "aadhar_no", "qualification", "cl"
+    )
+    return [f for f in optional_fields if _is_blank(getattr(staff, f, None))]
+
+
 @router.get("")
 def list_non_teaching_staff():
     """Return all non-teaching staff across the school."""
@@ -119,6 +138,7 @@ def list_non_teaching_staff():
             )
             all_teachers = cursor.fetchall()
             directory_types = _get_staff_directory_types(cursor)
+            profiles = _get_staff_profiles(cursor)
             for t in all_teachers:
                 post = t.get("post") or "Employee"
                 # Explicit section membership takes precedence.  The post
@@ -129,19 +149,21 @@ def list_non_teaching_staff():
                     registered_type is None and is_non_teaching_post(post)
                 ):
                     t_id = t["teacher_id"]
+                    meta = profiles.get(str(t_id), {})
+                    blanks = set(meta.get("blank_fields", []))
                     staff_list.append({
                         "staff_key": f"teacher_{t_id}",
                         "raw_id": t_id,
                         "staff_id": f"EMP-{1000 + t_id}",
                         "full_name": t["full_name"],
-                        "phone": t.get("phone") or "-",
-                        "email": t.get("email") or "-",
-                        "gender": t.get("gender") or "Male",
+                        "phone": t.get("phone") or "",
+                        "email": t.get("email") or "",
+                        "gender": t.get("gender") or "",
                         "post": post,
-                        "department": get_department_for_post(post),
-                        "qualification": t.get("qualification") or "Graduate",
-                        "date_of_joining": str(t.get("date_of_joining")) if t.get("date_of_joining") else "2020-06-01",
-                        "cl_balance": t.get("cl") if t.get("cl") is not None else 12,
+                        "department": meta.get("department") or get_department_for_post(post),
+                        "qualification": None if "qualification" in blanks else t.get("qualification"),
+                        "date_of_joining": None if "date_of_joining" in blanks else (str(t.get("date_of_joining")) if t.get("date_of_joining") else None),
+                        "cl_balance": None if "cl" in blanks else t.get("cl"),
                         "source": "employee"
                     })
 
@@ -273,30 +295,41 @@ def get_non_teaching_staff_details(staff_key: str):
                 raise HTTPException(status_code=404, detail="Staff member not found")
 
             post = staff.get("post") or "Employee"
+            profiles = _get_staff_profiles(cursor)
+            meta = profiles.get(str(t_id), {})
+            blanks = set(meta.get("blank_fields", []))
+
+            def val(field: str, raw):
+                return None if field in blanks else (raw if raw not in ("",) else None)
+
+            dob_raw = str(staff.get("date_of_birth")) if staff.get("date_of_birth") else None
+            doj_raw = str(staff.get("date_of_joining")) if staff.get("date_of_joining") else None
+
             return {
                 "staff_key": f"teacher_{t_id}",
                 "staff_id": f"EMP-{1000 + t_id}",
                 "full_name": staff["full_name"],
+                "date_of_birth": val("date_of_birth", dob_raw),
                 "phone": staff["phone"],
                 "email": staff["email"],
-                "gender": staff.get("gender") or "Male",
-                "category": staff.get("category") or "General",
-                "blood_group": staff.get("blood_group") or "B+",
+                "gender": staff.get("gender") or "",
+                "category": val("category", staff.get("category")),
+                "blood_group": val("blood_group", staff.get("blood_group")),
                 "post": post,
-                "department": get_department_for_post(post),
-                "qualification": staff.get("qualification") or "Graduate",
-                "date_of_joining": str(staff.get("date_of_joining")) if staff.get("date_of_joining") else "2020-06-01",
-                "cl_balance": staff.get("cl") if staff.get("cl") is not None else 12,
+                "department": meta.get("department") or get_department_for_post(post),
+                "qualification": val("qualification", staff.get("qualification")),
+                "date_of_joining": val("date_of_joining", doj_raw),
+                "cl_balance": val("cl", staff.get("cl")),
                 "address": {
-                    "house_no": staff.get("house_no") or "",
-                    "street": staff.get("street") or "Campus Road",
-                    "city": staff.get("city") or "City",
-                    "state": staff.get("state") or "State",
-                    "pincode": staff.get("pincode") or "110001"
+                    "house_no": val("house_no", staff.get("house_no")),
+                    "street": val("street", staff.get("street")),
+                    "city": val("city", staff.get("city")),
+                    "state": val("state", staff.get("state")),
+                    "pincode": val("pincode", staff.get("pincode")),
                 },
                 "professional": {
-                    "joining_no": staff.get("joining_no") or f"JN{t_id:04d}",
-                    "aadhar_no": staff.get("aadhar_no") or f"••••••••{t_id * 111 % 9000 + 1000}",
+                    "joining_no": val("joining_no", staff.get("joining_no")),
+                    "aadhar_no": val("aadhar_no", staff.get("aadhar_no")),
                     "status": "Active"
                 },
                 "source": "employee"
@@ -318,13 +351,16 @@ def add_non_teaching_staff(staff: NonTeachingStaffIn):
             if cursor.fetchone():
                 raise HTTPException(status_code=400, detail="A staff member with this phone or email already exists.")
 
+            blank_fields = _collect_blank_fields(staff)
             dob = staff.date_of_birth.isoformat() if staff.date_of_birth else "1992-01-01"
+            category = (staff.category or "").strip() or "General"
+            blood_group = (staff.blood_group or "").strip() or "B+"
             cursor.execute(
                 """
                 INSERT INTO teacher_details (full_name, date_of_birth, gender, category, blood_group, phone, email)
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
-                (staff.full_name, dob, staff.gender, staff.category, staff.blood_group, staff.phone, staff.email)
+                (staff.full_name, dob, staff.gender, category, blood_group, staff.phone, staff.email)
             )
             t_id = cursor.lastrowid
 
@@ -333,19 +369,28 @@ def add_non_teaching_staff(staff: NonTeachingStaffIn):
                 INSERT INTO teacher_address (teacher_id, house_no, street, city, state, pincode)
                 VALUES (%s, %s, %s, %s, %s, %s)
                 """,
-                (t_id, staff.house_no or "12", staff.street, staff.city, staff.state, staff.pincode)
+                (
+                    t_id,
+                    (staff.house_no or "").strip() or None,
+                    (staff.street or "").strip() or "",
+                    (staff.city or "").strip() or "",
+                    (staff.state or "").strip() or "",
+                    (staff.pincode or "").strip() or "000000",
+                )
             )
 
             doj = staff.date_of_joining.isoformat() if staff.date_of_joining else datetime.date.today().isoformat()
-            joining_no = staff.joining_no or f"NT{t_id:04d}"
-            aadhar = staff.aadhar_no or f"8888{t_id:04d}5678"
+            joining_no = (staff.joining_no or "").strip() or None
+            aadhar = (staff.aadhar_no or "").strip() or f"0000{t_id:08d}"[:12]
+            qualification = ((staff.qualification or "").strip() or "")[:30]
+            cl_val = staff.cl if staff.cl is not None else 0
 
             cursor.execute(
                 """
                 INSERT INTO teacher_personal_details (teacher_id, date_of_joining, joining_no, aadhar_no, qualification, post, cl)
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
-                (t_id, doj, joining_no, aadhar, staff.qualification, staff.post, staff.cl)
+                (t_id, doj, joining_no, aadhar, qualification, staff.post, cl_val)
             )
 
             # teacher_details is shared with the Teacher module.  Record the
@@ -355,13 +400,20 @@ def add_non_teaching_staff(staff: NonTeachingStaffIn):
             directory_types[str(t_id)] = "non_teaching"
             _set_setting(cursor, "staff_directory_types", directory_types)
 
+            profiles = _get_staff_profiles(cursor)
+            profiles[str(t_id)] = {
+                "blank_fields": blank_fields,
+                "department": (staff.department or "").strip() or None,
+            }
+            _set_setting(cursor, "non_teaching_staff_profiles", profiles)
+
             return {
                 "message": "Non-teaching staff member added successfully",
                 "staff_key": f"teacher_{t_id}",
                 "staff_id": f"EMP-{1000 + t_id}",
                 "full_name": staff.full_name,
                 "post": staff.post,
-                "department": get_department_for_post(staff.post)
+                "department": (staff.department or "").strip() or get_department_for_post(staff.post)
             }
     except HTTPException:
         raise
@@ -388,23 +440,47 @@ def update_non_teaching_staff(staff_key: str, staff: NonTeachingStaffIn):
                 return {"message": "Driver staff record updated successfully"}
 
             t_id = int(staff_key.split("_")[-1].replace("EMP-", ""))
-            dob = staff.date_of_birth.isoformat() if staff.date_of_birth else "1992-01-01"
+            profiles = _get_staff_profiles(cursor)
+            existing_meta = profiles.get(str(t_id), {})
+            blanks = set(existing_meta.get("blank_fields", []))
+
+            editable_fields = ("category", "blood_group", "street", "city", "state", "pincode", "qualification", "cl")
+            for f in editable_fields:
+                if _is_blank(getattr(staff, f, None)):
+                    blanks.add(f)
+                else:
+                    blanks.discard(f)
+            if staff.date_of_birth is not None:
+                blanks.discard("date_of_birth")
+
+            cursor.execute("SELECT date_of_birth, category, blood_group FROM teacher_details WHERE teacher_id = %s", (t_id,))
+            cur_td = cursor.fetchone() or {}
+            cursor.execute("SELECT qualification, cl FROM teacher_personal_details WHERE teacher_id = %s", (t_id,))
+            cur_tpd = cursor.fetchone() or {}
+            cursor.execute("SELECT house_no, street, city, state, pincode FROM teacher_address WHERE teacher_id = %s", (t_id,))
+            cur_ta = cursor.fetchone() or {}
+
+            dob = staff.date_of_birth.isoformat() if staff.date_of_birth else (str(cur_td.get("date_of_birth")) if cur_td.get("date_of_birth") else "1992-01-01")
+            category = (staff.category or "").strip() or cur_td.get("category") or "General"
+            blood_group = (staff.blood_group or "").strip() or cur_td.get("blood_group") or "B+"
             cursor.execute(
                 """
                 UPDATE teacher_details
                 SET full_name = %s, date_of_birth = %s, gender = %s, category = %s, blood_group = %s, phone = %s, email = %s
                 WHERE teacher_id = %s
                 """,
-                (staff.full_name, dob, staff.gender, staff.category, staff.blood_group, staff.phone, staff.email, t_id)
+                (staff.full_name, dob, staff.gender, category, blood_group, staff.phone, staff.email, t_id)
             )
 
+            qualification = ((staff.qualification or "").strip() or cur_tpd.get("qualification") or "")[:30]
+            cl_val = staff.cl if staff.cl is not None else (cur_tpd.get("cl") if cur_tpd.get("cl") is not None else 0)
             cursor.execute(
                 """
                 UPDATE teacher_personal_details
                 SET qualification = %s, post = %s, cl = %s
                 WHERE teacher_id = %s
                 """,
-                (staff.qualification, staff.post, staff.cl, t_id)
+                (qualification, staff.post, cl_val, t_id)
             )
 
             cursor.execute(
@@ -413,8 +489,21 @@ def update_non_teaching_staff(staff_key: str, staff: NonTeachingStaffIn):
                 SET house_no = %s, street = %s, city = %s, state = %s, pincode = %s
                 WHERE teacher_id = %s
                 """,
-                (staff.house_no or "", staff.street, staff.city, staff.state, staff.pincode, t_id)
+                (
+                    (staff.house_no or "").strip() or cur_ta.get("house_no"),
+                    (staff.street or "").strip() or "",
+                    (staff.city or "").strip() or "",
+                    (staff.state or "").strip() or "",
+                    (staff.pincode or "").strip() or cur_ta.get("pincode") or "000000",
+                    t_id,
+                )
             )
+
+            profiles[str(t_id)] = {
+                "blank_fields": sorted(blanks),
+                "department": (staff.department or "").strip() or existing_meta.get("department"),
+            }
+            _set_setting(cursor, "non_teaching_staff_profiles", profiles)
 
             return {"message": "Staff member updated successfully"}
     except Exception:

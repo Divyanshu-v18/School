@@ -54,7 +54,7 @@ if (notificationBtn) {
         "add_teacher.html": ["admin"], "edit_teacher.html": ["admin"],
         "fees.html": ["admin", "staff"], "fee_class_students.html": ["admin", "staff"], "salary.html": ["admin", "staff"], "transport.html": ["admin", "staff"],
         "attendance.html": ["admin", "teacher"], "student.html": ["admin", "teacher", "staff"],
-        "teacher.html": ["admin", "teacher", "staff"], "non_teaching_staff.html": ["admin", "teacher", "staff"], "subject.html": ["admin", "teacher", "staff"],
+        "teacher.html": ["admin", "teacher", "staff"], "non_teaching_staff.html": ["admin", "teacher", "staff"], "non_teaching_staff_details.html": ["admin", "teacher", "staff"], "non_teaching_staff_form.html": ["admin", "staff"], "registration.html": ["admin", "staff"], "subject.html": ["admin", "teacher", "staff"],
         "timetable.html": ["admin", "teacher", "staff"], "calendar.html": ["admin", "teacher", "staff"],
         "notice.html": ["admin", "teacher", "staff"], "exam.html": ["admin", "teacher"],
         "help.html": ["admin", "teacher", "staff"], "class.html": ["admin"],

@@ -32,9 +32,6 @@
                         <h2>Non-Teaching Staff</h2>
                         <p>Manage all administrative, support, transportation, and maintenance staff in the school</p>
                     </div>
-                    <button type="button" class="add-staff-btn" id="addStaffBtn">
-                        <span>+ Add Non-Teaching Staff</span>
-                    </button>
                 </div>
 
                 <!-- Quick Department Summary -->
@@ -97,12 +94,11 @@
                                     <th>Phone</th>
                                     <th>Post / Designation</th>
                                     <th>Department</th>
-                                    <th>Status</th>
                                     <th style="text-align: right;">Action</th>
                                 </tr>
                             </thead>
                             <tbody id="staffTableBody">
-                                <tr><td colspan="7" style="text-align: center; padding: 32px; color: #70776c;">Loading non-teaching staff...</td></tr>
+                                <tr><td colspan="6" style="text-align: center; padding: 32px; color: #70776c;">Loading non-teaching staff...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -154,63 +150,7 @@
         </div>
     </div>
 
-    <!-- MODAL 2: ADD NON-TEACHING STAFF -->
-    <div class="staff-modal-overlay" id="addStaffModal">
-        <div class="staff-modal-dialog">
-            <div class="staff-modal-header">
-                <h3>Add Non-Teaching Staff</h3>
-                <button type="button" class="staff-modal-close" data-close="addStaffModal">&times;</button>
-            </div>
-            <form id="addStaffForm">
-                <div class="staff-modal-body">
-                    <div class="form-grid-2">
-                        <div class="staff-form-group">
-                            <label for="newFullName">Full Name <span class="req">*</span></label>
-                            <input type="text" id="newFullName" placeholder="e.g. Ramesh Kumar" required maxlength="60">
-                        </div>
-                        <div class="staff-form-group">
-                            <label for="newPost">Designation / Role <span class="req">*</span></label>
-                            <input type="text" id="newPost" placeholder="e.g. Accountant, Office Clerk, Driver" required maxlength="50">
-                        </div>
-                        <div class="staff-form-group">
-                            <label for="newGender">Gender <span class="req">*</span></label>
-                            <select id="newGender" required>
-                                <option value="Male">Male</option>
-                                <option value="Female">Female</option>
-                                <option value="Other">Other</option>
-                            </select>
-                        </div>
-                        <div class="staff-form-group">
-                            <label for="newPhone">Phone Number <span class="req">*</span></label>
-                            <input type="tel" id="newPhone" placeholder="10-digit mobile number" required pattern="[0-9]{10}">
-                        </div>
-                        <div class="staff-form-group">
-                            <label for="newEmail">Email Address <span class="req">*</span></label>
-                            <input type="email" id="newEmail" placeholder="employee@abcpublic.edu" required maxlength="100">
-                        </div>
-                        <div class="staff-form-group">
-                            <label for="newQualification">Qualification</label>
-                            <input type="text" id="newQualification" placeholder="e.g. Graduate / 12th Pass">
-                        </div>
-                        <div class="staff-form-group">
-                            <label for="newStreet">Street / Area</label>
-                            <input type="text" id="newStreet" placeholder="e.g. Main Campus Staff Colony" value="Staff Colony">
-                        </div>
-                        <div class="staff-form-group">
-                            <label for="newCity">City & Pincode</label>
-                            <input type="text" id="newCity" placeholder="City" value="New Delhi">
-                        </div>
-                    </div>
-                </div>
-                <div class="staff-modal-footer">
-                    <button type="button" class="clear-filters-btn" data-close="addStaffModal">Cancel</button>
-                    <button type="submit" class="add-staff-btn" id="saveStaffBtn">Save Staff Member</button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- MODAL 3: EDIT NON-TEACHING STAFF -->
+    <!-- MODAL 2: EDIT NON-TEACHING STAFF -->
     <div class="staff-modal-overlay" id="editStaffModal">
         <div class="staff-modal-dialog">
             <div class="staff-modal-header">
