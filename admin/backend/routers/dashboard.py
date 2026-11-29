@@ -4,13 +4,15 @@ Provides aggregated stats for students, teachers, classes, attendance, fees, exa
 """
 
 import logging
-from datetime import date
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException
 
 from database import db_cursor
 
 logger = logging.getLogger(__name__)
+IST = ZoneInfo("Asia/Kolkata")
 
 router = APIRouter(tags=["Dashboard"])
 
@@ -56,7 +58,7 @@ def get_dashboard_stats():
             )
             total_teachers = cur_t.fetchone()["total_teachers"]
 
-        today = date.today()
+        today = datetime.now(IST).date()
 
         with db_cursor(database="school_management", dictionary=True) as (cur_a, _):
             cur_a.execute(
@@ -68,8 +70,7 @@ def get_dashboard_stats():
             attendance_stats = _build_attendance_stats(att_rows)
 
             cur_a.execute(
-                "SELECT COUNT(*) AS active_notices "
-                "FROM notices WHERE is_active = TRUE"
+                "SELECT COUNT(*) AS active_notices FROM calendar_events"
             )
             active_notices = cur_a.fetchone()["active_notices"]
 
@@ -87,14 +88,49 @@ def get_dashboard_stats():
             total_fees = cur_a.fetchone()["total_fees_collected"]
 
             cur_a.execute(
-                "SELECT * FROM notices "
-                "WHERE is_active = TRUE ORDER BY created_at DESC LIMIT 5"
+                """
+                SELECT
+                    event_id,
+                    title,
+                    description,
+                    description AS content,
+                    start_date,
+                    end_date,
+                    event_type,
+                    category,
+                    is_urgent,
+                    is_pinned,
+                    published_at,
+                    show_on_calendar,
+                    audience
+                FROM calendar_events
+                ORDER BY is_pinned DESC, is_urgent DESC, published_at DESC
+                LIMIT 5
+                """
             )
             recent_notices = cur_a.fetchall()
 
             cur_a.execute(
-                "SELECT * FROM calendar_events "
-                "WHERE event_date >= %s ORDER BY event_date ASC LIMIT 5",
+                """
+                SELECT
+                    event_id,
+                    title,
+                    description,
+                    start_date,
+                    end_date,
+                    event_type,
+                    category,
+                    is_urgent,
+                    is_pinned,
+                    published_at,
+                    show_on_calendar,
+                    audience
+                FROM calendar_events
+                WHERE COALESCE(end_date, start_date) >= %s
+                  AND show_on_calendar = TRUE
+                ORDER BY is_pinned DESC, is_urgent DESC, start_date ASC
+                LIMIT 5
+                """,
                 (today,),
             )
             upcoming_events = cur_a.fetchall()

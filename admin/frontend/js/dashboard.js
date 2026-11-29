@@ -75,8 +75,9 @@ document.addEventListener("DOMContentLoaded", () => {
             "general",
             "academic",
             "event",
-            "urgent",
-            "holiday"
+            "holiday",
+            "meeting",
+            "urgent"
         ];
 
         const normalized = String(value || "general").toLowerCase();
@@ -86,11 +87,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function safeEventType(value) {
         const allowed = [
-            "event",
+            "general",
             "academic",
+            "event",
             "holiday",
-            "exam",
-            "meeting"
+            "meeting",
+            "urgent",
+            "exam"
         ];
 
         const normalized = String(value || "event").toLowerCase();
@@ -175,7 +178,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 elLate.textContent = attendance.Late ?? 0;
             }
 
-            // Recent notices
+            // Recent notices (from unified calendar_events)
             const noticesList = document.getElementById("noticesList");
 
             if (noticesList) {
@@ -187,9 +190,10 @@ document.addEventListener("DOMContentLoaded", () => {
                     setMessage(noticesList, "No active notices.");
                 } else {
                     noticesList.innerHTML = notices.map(notice => {
-                        const category = safeCategory(notice.category);
-                        const content = String(notice.content || "");
+                        const category = safeCategory(notice.category || notice.event_type);
+                        const content = String(notice.description ?? notice.content ?? "");
                         const shortContent = content.substring(0, 75);
+                        const label = notice.category || notice.event_type || "General";
 
                         return `
                             <div class="widget-item ${category}">
@@ -197,7 +201,7 @@ document.addEventListener("DOMContentLoaded", () => {
                                     <span class="item-title">${escapeHtml(notice.title)}</span>
                                     <span class="item-meta">${escapeHtml(shortContent)}${content.length > 75 ? "..." : ""}</span>
                                 </div>
-                                <span class="item-badge badge-${category}">${escapeHtml(notice.category || "General")}</span>
+                                <span class="item-badge badge-${category}">${escapeHtml(label)}</span>
                             </div>
                         `;
                     }).join("");
@@ -216,21 +220,23 @@ document.addEventListener("DOMContentLoaded", () => {
                     setMessage(eventsList, "No upcoming calendar events.");
                 } else {
                     eventsList.innerHTML = events.map(event => {
-                        const eventType = safeEventType(event.event_type);
+                        const rawCat = event.category || event.event_type || "event";
+                        const eventType = safeEventType(rawCat);
+                        const startDate = event.start_date || event.event_date || "";
 
                         const endDate =
                             event.end_date &&
-                            event.end_date !== event.event_date
+                            event.end_date !== startDate
                                 ? ` to ${escapeHtml(event.end_date)}`
                                 : "";
 
                         return `
-                            <div class="widget-item event">
+                            <div class="widget-item ${eventType}">
                                 <div class="item-left">
                                     <span class="item-title">${escapeHtml(event.title)}</span>
-                                    <span class="item-meta">📅 ${escapeHtml(event.event_date)}${endDate}</span>
+                                    <span class="item-meta">📅 ${escapeHtml(startDate)}${endDate}</span>
                                 </div>
-                                <span class="item-badge badge-${eventType}">${escapeHtml(event.event_type || "Event")}</span>
+                                <span class="item-badge badge-${eventType}">${escapeHtml(rawCat)}</span>
                             </div>
                         `;
                     }).join("");

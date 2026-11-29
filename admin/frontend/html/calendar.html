@@ -4,9 +4,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="View and manage the academic calendar and school events.">
+    <meta name="description" content="Manage the academic calendar, school events, and notice board announcements.">
 
-    <title>Calendar</title>
+    <title>Calendar &amp; Notices</title>
 
     <!-- COMMON CSS -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,7 +15,7 @@
 
     <link rel="stylesheet" href="../css/style.css">
 
-    <!-- CALENDAR CSS -->
+    <!-- CALENDAR & NOTICES CSS -->
     <link rel="stylesheet" href="../css/calendar.css">
 </head>
 
@@ -23,9 +23,6 @@
 
     <div class="page-layout">
 
-        <!-- ========================================
-             SIDEBAR
-        ========================================= -->
         <!-- ========================================
              MAIN CONTENT
         ========================================= -->
@@ -60,92 +57,239 @@
 
 
             <!-- ========================================
-                 CALENDAR CONTENT
+                 CALENDAR & NOTICES CONTENT
             ========================================= -->
             <section class="calendar-content">
 
                 <!-- HEADER -->
                 <div class="calendar-header">
                     <div class="page-title">
-                        <h2>Academic Calendar & Events</h2>
-                        <p>Track school holidays, academic milestones, and upcoming institutional events.</p>
+                        <h2>Calendar &amp; Notices</h2>
+                        <p>Manage school holidays, academic milestones, events, and notice board announcements.</p>
+                    </div>
+                </div>
+
+                <!-- VIEW SWITCHER + ADD BUTTON -->
+                <div class="view-bar">
+                    <div class="view-switcher" role="tablist" aria-label="View Switcher">
+                        <button type="button" class="view-switch-btn active" data-view="calendar" role="tab" aria-selected="true">
+                            📅 Calendar
+                        </button>
+                        <button type="button" class="view-switch-btn" data-view="list" role="tab" aria-selected="false">
+                            📋 All Notices &amp; Events
+                        </button>
                     </div>
 
-                    <button class="add-event-btn" id="openAddEventBtn">
-                        + Add Calendar Event
+                    <button class="add-event-btn" id="openAddEventBtn" type="button">
+                        + Add Event / Notice
                     </button>
                 </div>
 
-                <!-- CALENDAR WRAPPER (Interactive Month Grid + Event List) -->
-                <div class="calendar-layout">
-                    <!-- LEFT: INTERACTIVE MONTH VIEW -->
+                <!-- URGENT BANNER -->
+                <div class="urgent-banner" id="urgentBanner" style="display: none;" role="alert">
+                    <div class="urgent-banner-left">
+                        <span class="urgent-banner-icon">⚠️</span>
+                        <div class="urgent-banner-text" id="urgentBannerText"></div>
+                    </div>
+                    <button type="button" class="urgent-banner-btn" id="viewUrgentBtn">View Urgent</button>
+                </div>
+
+                <!-- VIEW 1: FULL-WIDTH CALENDAR + COMING UP STRIP -->
+                <div id="calendarView">
                     <div class="calendar-box">
                         <div class="calendar-nav">
-                            <button class="cal-nav-btn" id="prevMonthBtn">‹</button>
-                            <h3 id="currentMonthYear">October 2026</h3>
-                            <button class="cal-nav-btn" id="nextMonthBtn">›</button>
+                            <div class="calendar-nav-left">
+                                <button class="cal-nav-btn" id="prevMonthBtn" type="button" aria-label="Previous month">‹</button>
+                                <h3 id="currentMonthYear">November 2026</h3>
+                                <button class="cal-nav-btn" id="nextMonthBtn" type="button" aria-label="Next month">›</button>
+                            </div>
+                            <button class="cal-today-btn" id="todayBtn" type="button">Today</button>
                         </div>
+
                         <div class="weekdays-grid">
                             <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
                         </div>
+
                         <div class="days-grid" id="daysGrid">
                             <!-- Populated dynamically via JS -->
                         </div>
+
+                        <!-- CATEGORY LEGEND -->
+                        <div class="calendar-legend" aria-label="Category Legend">
+                            <span class="legend-item"><span class="legend-dot cat-general"></span>General</span>
+                            <span class="legend-item"><span class="legend-dot cat-academic"></span>Academic</span>
+                            <span class="legend-item"><span class="legend-dot cat-event"></span>Event</span>
+                            <span class="legend-item"><span class="legend-dot cat-holiday"></span>Holiday</span>
+                            <span class="legend-item"><span class="legend-dot cat-meeting"></span>Meeting</span>
+                            <span class="legend-item"><span class="legend-dot cat-urgent"></span>Urgent</span>
+                        </div>
                     </div>
 
-                    <!-- RIGHT: EVENTS LIST -->
-                    <div class="events-box">
-                        <div class="events-box-header">
-                            <h3>Upcoming Events</h3>
-                            <span class="events-badge" id="eventCountBadge">0 Events</span>
+                    <!-- COMING UP STRIP -->
+                    <div class="coming-up-strip">
+                        <div class="coming-up-header">
+                            <h3>Coming Up</h3>
+                            <a href="#list" class="coming-up-view-all" id="comingUpViewAll">View all →</a>
                         </div>
-                        <div class="events-scroll-list" id="calendarEventsList">
-                            <p class="muted-loading">Loading events...</p>
+                        <div class="coming-up-cards" id="comingUpCards">
+                            <p class="muted-loading">Loading upcoming items...</p>
                         </div>
                     </div>
                 </div>
 
-                <!-- MODAL: ADD EVENT -->
-                <div class="modal-overlay" id="addEventModal" style="display: none;">
+                <!-- VIEW 2: ALL NOTICES & EVENTS (WIDE 2-COLUMN BOARD) -->
+                <div id="listView" style="display: none;">
+                    <div class="board-box">
+                        <!-- SUB-TABS -->
+                        <div class="board-subtabs" role="tablist">
+                            <button type="button" class="panel-tab active" data-tab="all" role="tab" aria-selected="true">
+                                All <span class="tab-count" id="countAll">0</span>
+                            </button>
+                            <button type="button" class="panel-tab" data-tab="upcoming" role="tab" aria-selected="false">
+                                Upcoming <span class="tab-count" id="countUpcoming">0</span>
+                            </button>
+                            <button type="button" class="panel-tab" data-tab="past" role="tab" aria-selected="false">
+                                Past <span class="tab-count" id="countPast">0</span>
+                            </button>
+                        </div>
+
+                        <!-- SEARCH + CATEGORY CHIPS + SORT -->
+                        <div class="board-toolbar">
+                            <div class="panel-search">
+                                <span class="search-icon">🔍</span>
+                                <input type="text" id="noticeSearchInput" placeholder="Search events &amp; notices...">
+                            </div>
+
+                            <div class="category-chips" id="categoryChips">
+                                <button type="button" class="cat-chip active" data-category="">All</button>
+                                <button type="button" class="cat-chip" data-category="general">General</button>
+                                <button type="button" class="cat-chip" data-category="academic">Academic</button>
+                                <button type="button" class="cat-chip" data-category="event">Events</button>
+                                <button type="button" class="cat-chip" data-category="holiday">Holidays</button>
+                                <button type="button" class="cat-chip" data-category="meeting">Meetings</button>
+                                <button type="button" class="cat-chip" data-category="urgent">Urgent</button>
+                            </div>
+
+                            <select id="sortSelect" class="sort-select" aria-label="Sort items">
+                                <option value="event_date">Sort: Event date</option>
+                                <option value="newest">Sort: Newest first</option>
+                                <option value="oldest">Sort: Oldest first</option>
+                            </select>
+                        </div>
+
+                        <!-- CARDS CONTAINER (GROUPED BY MONTH OR FLAT) -->
+                        <div id="boardCardsContainer" class="board-cards-container">
+                            <p class="muted-loading">Loading events and notices...</p>
+                        </div>
+
+                        <!-- LOAD MORE -->
+                        <div class="load-more-wrap" id="loadMoreWrap" style="display: none;">
+                            <button type="button" class="load-more-btn" id="loadMoreBtn">Load more</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- MODAL: ADD / EDIT EVENT OR NOTICE -->
+                <div class="modal-overlay" id="eventModal" style="display: none;">
                     <div class="modal-card">
                         <div class="modal-header">
-                            <h3>Add Academic Event</h3>
-                            <button class="modal-close-btn" id="closeAddEventBtn">&times;</button>
+                            <h3 id="eventModalTitle">Add Event / Notice</h3>
+                            <button class="modal-close-btn" id="closeEventModalBtn" type="button">&times;</button>
                         </div>
-                        <form id="addEventForm">
+                        <form id="eventForm" novalidate>
+                            <div class="form-error" id="eventFormError" style="display: none;"></div>
+
                             <div class="form-group">
-                                <label for="evtTitle">Event Title *</label>
-                                <input type="text" id="evtTitle" required placeholder="e.g. Annual Sports Day">
+                                <label for="evtTitle">Title *</label>
+                                <input type="text" id="evtTitle" required maxlength="200" placeholder="e.g. Annual Sports Day or Winter Break">
                             </div>
-                            <div class="form-group">
-                                <label for="evtType">Event Type *</label>
-                                <select id="evtType" required>
-                                    <option value="Event">School Event</option>
-                                    <option value="Holiday">Holiday</option>
-                                    <option value="Exam">Exam Window</option>
-                                    <option value="Meeting">Meeting / PTM</option>
-                                    <option value="Other">Other</option>
-                                </select>
-                            </div>
+
                             <div class="form-row">
                                 <div class="form-group flex-1">
-                                    <label for="evtDate">Start Date *</label>
-                                    <input type="date" id="evtDate" required>
+                                    <label for="evtCategory">Category *</label>
+                                    <select id="evtCategory" required>
+                                        <option value="event">Event</option>
+                                        <option value="holiday">Holiday</option>
+                                        <option value="academic">Academic</option>
+                                        <option value="meeting">Meeting</option>
+                                        <option value="general">General</option>
+                                        <option value="urgent">Urgent</option>
+                                    </select>
                                 </div>
                                 <div class="form-group flex-1">
-                                    <label for="evtEndDate">End Date</label>
-                                    <input type="date" id="evtEndDate">
+                                    <label for="evtAudience">Audience</label>
+                                    <select id="evtAudience">
+                                        <option value="all">All</option>
+                                        <option value="students">Students</option>
+                                        <option value="teachers">Teachers</option>
+                                        <option value="staff">Staff</option>
+                                        <option value="parents">Parents</option>
+                                    </select>
                                 </div>
                             </div>
-                            <div class="form-group">
-                                <label for="evtDesc">Description</label>
-                                <textarea id="evtDesc" rows="3" placeholder="Brief event notes..."></textarea>
+
+                            <div class="form-row">
+                                <div class="form-group flex-1">
+                                    <label for="evtStartDate">Start Date *</label>
+                                    <input type="date" id="evtStartDate" required>
+                                </div>
+                                <div class="form-group flex-1">
+                                    <label for="evtEndDate">End Date *</label>
+                                    <input type="date" id="evtEndDate" required>
+                                </div>
                             </div>
+
+                            <div class="form-group">
+                                <label for="evtDesc">Description / Announcement</label>
+                                <textarea id="evtDesc" rows="3" maxlength="2000" placeholder="Details, venue, instructions..."></textarea>
+                            </div>
+
+                            <div class="toggle-row">
+                                <label class="toggle-label">
+                                    <input type="checkbox" id="evtUrgent">
+                                    <span>Mark as Urgent</span>
+                                </label>
+                                <label class="toggle-label">
+                                    <input type="checkbox" id="evtPinned">
+                                    <span>Pin to top</span>
+                                </label>
+                            </div>
+
                             <div class="modal-actions">
-                                <button type="button" class="btn-cancel" id="cancelAddEventBtn">Cancel</button>
-                                <button type="submit" class="btn-save">Save Event</button>
+                                <button type="button" class="btn-cancel" id="cancelEventModalBtn">Cancel</button>
+                                <button type="submit" class="btn-save" id="saveEventBtn">Save</button>
                             </div>
                         </form>
+                    </div>
+                </div>
+
+                <!-- MODAL: DAY DETAILS POPOVER -->
+                <div class="modal-overlay" id="dayDetailModal" style="display: none;">
+                    <div class="modal-card">
+                        <div class="modal-header">
+                            <h3 id="dayDetailTitle">Events</h3>
+                            <button class="modal-close-btn" id="closeDayDetailBtn" type="button">&times;</button>
+                        </div>
+                        <div class="day-detail-list" id="dayDetailList"></div>
+                        <div class="modal-actions">
+                            <button type="button" class="btn-cancel" id="closeDayDetailFooterBtn">Close</button>
+                            <button type="button" class="btn-save" id="addEventForDayBtn">+ Add for this date</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- MODAL: CONFIRM DELETE -->
+                <div class="modal-overlay" id="confirmDeleteModal" style="display: none;">
+                    <div class="modal-card modal-card-sm">
+                        <div class="modal-header">
+                            <h3>Confirm Delete</h3>
+                            <button class="modal-close-btn" id="closeConfirmDeleteBtn" type="button">&times;</button>
+                        </div>
+                        <p class="confirm-delete-text" id="confirmDeleteText">Are you sure you want to delete this item?</p>
+                        <div class="modal-actions">
+                            <button type="button" class="btn-cancel" id="cancelConfirmDeleteBtn">Cancel</button>
+                            <button type="button" class="btn-danger" id="confirmDeleteBtn">Delete</button>
+                        </div>
                     </div>
                 </div>
 
@@ -157,7 +301,6 @@
 
     <script src="../js/api.js"></script>
     <script src="../js/sidebar.js"></script>
-
     <script src="../js/script.js"></script>
     <script src="../js/calendar.js"></script>
 

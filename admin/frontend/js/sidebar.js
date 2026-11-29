@@ -19,11 +19,10 @@
         { href: "salary.html", icon: "💼", label: "Salary" },
         { href: "exam.html", icon: "◫", label: "Exams" },
         { href: "assignment.html", icon: "□", label: "Assignments" },
-        { href: "notice.html", icon: "▱", label: "Notices" },
         { href: "timetable.html", icon: "▦", label: "Timetable" },
         { href: "library.html", icon: "📚", label: "Library" },
         { href: "transport.html", icon: "🚌", label: "Transport" },
-        { href: "calendar.html", icon: "📅", label: "Calendar" },
+        { href: "calendar.html", icon: "📅", label: "Calendar & Notices" },
         { href: "settings.html", icon: "⚙", label: "Settings" },
         { href: "help.html", icon: "?", label: "Help" }
     ];
@@ -39,7 +38,6 @@
         "fees.html": ["admin", "staff"],
         "salary.html": ["admin", "staff"],
         "exam.html": ["admin", "teacher"],
-        "notice.html": ["admin", "teacher", "staff"],
         "timetable.html": ["admin", "teacher", "staff"],
         "transport.html": ["admin", "staff"],
         "calendar.html": ["admin", "teacher", "staff"],
