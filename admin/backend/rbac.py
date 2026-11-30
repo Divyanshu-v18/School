@@ -12,6 +12,8 @@ ROLE_PERMISSIONS = {
     "teacher": {
         ("GET", "/students"),
         ("GET", "/subjects"),
+        ("GET", "/classes"),
+        ("GET", "/classes/{class_id}/subjects"),
         ("GET", "/teachers"),
         ("GET", "/attendance"),
         ("POST", "/attendance"),

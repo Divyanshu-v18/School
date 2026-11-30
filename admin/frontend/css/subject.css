@@ -482,3 +482,258 @@
     border-radius : var(--radius-md, 8px);
     margin-bottom : 14px;
 }
+
+
+/* ── Global Subjects & Assign Modal Additions ─────────────────────── */
+.form-success,
+.subject-banner {
+    background: #eef4ec;
+    border: 1px solid #c5d6bf;
+    color: #2f4f28;
+    font-size: 13px;
+    line-height: 1.45;
+    padding: 10px 14px;
+    border-radius: var(--radius-md, 8px);
+    margin-bottom: 14px;
+}
+
+.subject-banner.is-error {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #b91c1c;
+}
+
+.assigned-count-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid #d5dec9;
+    background: #f4f7f1;
+    color: var(--olive-dark, #3e4a31);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.assigned-count-btn:hover {
+    background: #e7eee0;
+    border-color: var(--olive);
+}
+
+.assigned-count-btn.is-zero {
+    background: #f5f5f4;
+    border-color: #e5e7eb;
+    color: var(--text-muted);
+}
+
+.assign-btn {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: var(--radius-sm, 6px);
+    border: 1px solid #c7d4bc;
+    background: #f4f7f1;
+    color: var(--olive-dark, #3e4a31);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+.assign-btn:hover {
+    background: #e7eee0;
+}
+
+.modal-card-wide {
+    max-width: 560px;
+}
+
+.assign-subject-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+    padding: 10px 12px;
+    background: #f7f8f5;
+    border: 1px solid var(--border-light, #e5e7eb);
+    border-radius: var(--radius-md, 8px);
+    font-size: 14px;
+}
+
+.class-select-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.class-select-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.selected-count-badge {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--olive-dark, #3e4a31);
+    background: #edf2e8;
+    padding: 2px 9px;
+    border-radius: 999px;
+}
+
+.select-all-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-dark);
+    cursor: pointer;
+}
+
+.class-checkbox-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+    gap: 8px;
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 10px;
+    border: 1px solid var(--border-input, #d1d5db);
+    border-radius: var(--radius-md, 8px);
+    background: #fafafa;
+}
+
+.class-checkbox-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid #e5e7eb;
+    background: #fff;
+    font-size: 13px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.class-checkbox-item.is-assigned {
+    background: #f4f7f1;
+    border-color: #c5d6bf;
+}
+
+.class-assigned-tag {
+    margin-left: auto;
+    font-size: 10.5px;
+    color: var(--olive-dark, #3e4a31);
+    font-weight: 600;
+}
+
+.form-row-split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.assigned-classes-body {
+    max-height: 300px;
+    overflow-y: auto;
+    margin-bottom: 14px;
+}
+
+.assigned-classes-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.assigned-classes-list li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 12px;
+    border: 1px solid var(--border-light, #e5e7eb);
+    border-radius: 8px;
+    background: #f9faf8;
+    font-size: 13.5px;
+}
+
+.assigned-classes-list a {
+    color: var(--olive-dark, #3e4a31);
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.assigned-classes-list a:hover {
+    text-decoration: underline;
+}
+
+
+/* ── Add/Edit Subject Per-Class Teacher Assignment Rows ──────────── */
+.modal-title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.class-teacher-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 240px;
+    overflow-y: auto;
+    padding: 10px;
+    border: 1px solid var(--border-input, #d1d5db);
+    border-radius: var(--radius-md, 8px);
+    background: #fafafa;
+}
+
+.class-teacher-row {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    background: #fff;
+}
+
+.class-teacher-row.is-checked {
+    background: #f4f7f1;
+    border-color: #c5d6bf;
+}
+
+.class-teacher-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text-dark);
+    cursor: pointer;
+    margin: 0;
+}
+
+.class-teacher-select {
+    width: 100%;
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--border-input, #d1d5db);
+    border-radius: 6px;
+    font-size: 13px;
+    font-family: inherit;
+    background: #fff;
+    color: var(--text-dark);
+}
+
+.class-teacher-select:disabled {
+    background: #f3f4f6;
+    color: var(--text-muted);
+    cursor: not-allowed;
+}

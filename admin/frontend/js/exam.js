@@ -1,6 +1,7 @@
 
 document.addEventListener("DOMContentLoaded", () => {
     let allExams = [];
+    let allClasses = [];
 
     const examTableBody = document.getElementById("examTableBody");
     const searchInput = document.getElementById("examSearchInput");
@@ -12,6 +13,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const closeScheduleBtn = document.getElementById("closeScheduleExamBtn");
     const cancelScheduleBtn = document.getElementById("cancelScheduleExamBtn");
     const scheduleForm = document.getElementById("scheduleExamForm");
+    const examClassSelect = document.getElementById("examClass");
+    const examSubjectSelect = document.getElementById("examSubject");
+    const examSubjectHint = document.getElementById("examSubjectHint");
 
     // Results modal
     const resultsModal = document.getElementById("examResultsModal");
@@ -154,9 +158,106 @@ document.addEventListener("DOMContentLoaded", () => {
         if (modal) modal.style.display = "none";
     }
 
+    async function loadClasses() {
+        try {
+            const res = await authenticatedFetch(`${window.API_BASE_URL}/classes`);
+            if (!res.ok) return;
+            const data = await res.json();
+            if (!Array.isArray(data)) return;
+            allClasses = data;
+
+            if (examClassSelect) {
+                const placeholder = document.createElement("option");
+                placeholder.value = "";
+                placeholder.textContent = "Select Class";
+                examClassSelect.replaceChildren(placeholder);
+                allClasses.forEach(c => {
+                    const opt = document.createElement("option");
+                    opt.value = String(c.id);
+                    opt.dataset.className = c.name;
+                    opt.textContent = c.display_name || c.name;
+                    examClassSelect.appendChild(opt);
+                });
+            }
+
+            if (classFilter) {
+                const prev = classFilter.value;
+                const allOpt = document.createElement("option");
+                allOpt.value = "";
+                allOpt.textContent = "All Classes";
+                classFilter.replaceChildren(allOpt);
+                allClasses.forEach(c => {
+                    const opt = document.createElement("option");
+                    opt.value = c.name;
+                    opt.textContent = c.display_name || c.name;
+                    classFilter.appendChild(opt);
+                });
+                classFilter.value = prev;
+            }
+        } catch (err) {
+            console.warn("Could not load classes:", err);
+        }
+    }
+
+    async function loadSubjectsForSelectedClass() {
+        if (!examClassSelect || !examSubjectSelect) return;
+        const classId = examClassSelect.value;
+
+        if (!classId) {
+            const opt = document.createElement("option");
+            opt.value = "";
+            opt.textContent = "Select a class first...";
+            examSubjectSelect.replaceChildren(opt);
+            examSubjectSelect.disabled = true;
+            if (examSubjectHint) examSubjectHint.style.display = "none";
+            return;
+        }
+
+        try {
+            const res = await authenticatedFetch(`${window.API_BASE_URL}/classes/${encodeURIComponent(classId)}/subjects`);
+            if (!res.ok) throw new Error("Failed to load subjects");
+            const subjects = await res.json();
+
+            examSubjectSelect.replaceChildren();
+            if (!Array.isArray(subjects) || subjects.length === 0) {
+                const opt = document.createElement("option");
+                opt.value = "";
+                opt.textContent = "No subjects assigned";
+                examSubjectSelect.appendChild(opt);
+                examSubjectSelect.disabled = true;
+                if (examSubjectHint) examSubjectHint.style.display = "block";
+                return;
+            }
+
+            const placeholder = document.createElement("option");
+            placeholder.value = "";
+            placeholder.textContent = "Select Subject";
+            examSubjectSelect.appendChild(placeholder);
+
+            subjects.forEach(s => {
+                const opt = document.createElement("option");
+                opt.value = String(s.id);
+                opt.dataset.subjectName = s.subject_name;
+                opt.textContent = s.subject_code ? `${s.subject_name} (${s.subject_code})` : s.subject_name;
+                examSubjectSelect.appendChild(opt);
+            });
+            examSubjectSelect.disabled = false;
+            if (examSubjectHint) examSubjectHint.style.display = "none";
+        } catch (err) {
+            console.error("Failed to load class subjects:", err);
+            examSubjectSelect.disabled = true;
+            if (examSubjectHint) examSubjectHint.style.display = "block";
+        }
+    }
+
+    if (examClassSelect) {
+        examClassSelect.addEventListener("change", loadSubjectsForSelectedClass);
+    }
+
     if (openScheduleBtn) {
         openScheduleBtn.addEventListener("click", () => {
             if (scheduleForm) scheduleForm.reset();
+            loadSubjectsForSelectedClass();
             openModal(scheduleModal);
         });
     }
@@ -181,24 +282,28 @@ document.addEventListener("DOMContentLoaded", () => {
             const maxMarksInput = document.getElementById("examMaxMarks");
             const maxMarks = Number(maxMarksInput.value);
 
+            const selectedClassOpt = examClassSelect?.options[examClassSelect.selectedIndex];
+            const selectedSubOpt = examSubjectSelect?.options[examSubjectSelect.selectedIndex];
+            const classSubjectId = Number(examSubjectSelect?.value);
+
             const payload = {
                 exam_name: document.getElementById("examName").value.trim(),
-                class_name: document.getElementById("examClass").value.trim(),
-                subject: document.getElementById("examSubject").value.trim(),
+                class_name: selectedClassOpt?.dataset?.className || "",
+                subject: selectedSubOpt?.dataset?.subjectName || "",
+                class_subject_id: Number.isSafeInteger(classSubjectId) && classSubjectId > 0 ? classSubjectId : null,
                 exam_date: document.getElementById("examDate").value,
                 max_marks: maxMarks
             };
 
             if (
                 !payload.exam_name ||
-                !payload.class_name ||
-                !payload.subject ||
+                !payload.class_subject_id ||
                 !payload.exam_date ||
                 !Number.isFinite(maxMarks) ||
                 !Number.isInteger(maxMarks) ||
                 maxMarks <= 0
             ) {
-                alert("Enter a valid exam name, class, subject, date, and positive maximum marks.");
+                alert("Enter a valid exam name, class, assigned subject, date, and positive maximum marks.");
                 return;
             }
 
@@ -209,7 +314,10 @@ document.addEventListener("DOMContentLoaded", () => {
                     body: JSON.stringify(payload)
                 });
 
-                if (!res.ok) throw new Error("Failed to schedule exam");
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => ({}));
+                    throw new Error(errData?.detail || "Failed to schedule exam");
+                }
 
                 closeModal(scheduleModal);
                 await loadExams();
@@ -418,5 +526,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (searchInput) searchInput.addEventListener("input", renderExams);
     if (classFilter) classFilter.addEventListener("change", renderExams);
 
+    loadClasses();
     loadExams();
 });

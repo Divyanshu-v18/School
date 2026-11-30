@@ -1,21 +1,21 @@
 
 document.addEventListener("DOMContentLoaded", async () => {
     try {
-        const [resStudents, resSubjects] = await Promise.all([
+        const [resStudents, resClasses] = await Promise.all([
             authenticatedFetch(`${window.API_BASE_URL}/students`),
-            authenticatedFetch(`${window.API_BASE_URL}/subjects`)
+            authenticatedFetch(`${window.API_BASE_URL}/classes`)
         ]);
 
-        if (!resStudents.ok || !resSubjects.ok) {
+        if (!resStudents.ok || !resClasses.ok) {
             throw new Error("Failed to load class statistics.");
         }
 
-        const [students, subjects] = await Promise.all([
+        const [students, classes] = await Promise.all([
             resStudents.json(),
-            resSubjects.json()
+            resClasses.json()
         ]);
 
-        if (!Array.isArray(students) || !Array.isArray(subjects)) {
+        if (!Array.isArray(students) || !Array.isArray(classes)) {
             throw new Error("Invalid API response.");
         }
 
@@ -38,18 +38,13 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
         });
 
-        // Count subjects per class
+        // Count subjects per class from /classes
         const subjectCounts = Object.create(null);
 
-        subjects.forEach(subject => {
-            const cls = String(subject.class_name ?? "")
-                .trim()
-                .toUpperCase()
-                .replace(/^CLASS\s+/, "");
-
+        classes.forEach(clsItem => {
+            const cls = String(clsItem.name ?? "").trim().toUpperCase();
             if (!cls) return;
-
-            subjectCounts[cls] = (subjectCounts[cls] || 0) + 1;
+            subjectCounts[cls] = Number(clsItem.subject_count ?? 0);
         });
 
         // Update rows in class-table
