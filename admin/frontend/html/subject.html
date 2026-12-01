@@ -103,25 +103,12 @@
                         <label for="classFilter">Filter by Class:</label>
                         <select id="classFilter">
                             <option value="">All Classes</option>
-                            <option value="12">12</option>
-                            <option value="11">11</option>
-                            <option value="10">10</option>
-                            <option value="9">9</option>
-                            <option value="8">8</option>
-                            <option value="7">7</option>
-                            <option value="6">6</option>
-                            <option value="5">5</option>
-                            <option value="4">4</option>
-                            <option value="3">3</option>
-                            <option value="2">2</option>
-                            <option value="1">1</option>
-                            <option value="UKG">UKG</option>
-                            <option value="LKG">LKG</option>
-                            <option value="NUR">NURSERY</option>
-                            <option value="KIDSCARE">KIDSCARE</option>
                         </select>
                     </div>
                 </div>
+
+                <!-- GLOBAL FEEDBACK BANNER -->
+                <div class="subject-banner" id="subjectPageBanner" style="display:none;"></div>
 
                 <!-- TABLE SECTION -->
                 <div class="subject-list-section">
@@ -129,10 +116,10 @@
                         <table class="subject-table">
                             <thead>
                                 <tr>
-                                    <th>Subject Code</th>
+                                    <th>Code</th>
                                     <th>Subject Name</th>
-                                    <th>Class</th>
                                     <th>Description</th>
+                                    <th>Assigned Classes</th>
                                     <th>Actions</th>
                                 </tr>
                             </thead>
@@ -145,12 +132,15 @@
                     </div>
                 </div>
 
-                <!-- ADD SUBJECT MODAL -->
+                <!-- ADD / EDIT SUBJECT MODAL (with optional per-class teacher assignments) -->
                 <div class="modal-overlay" id="addSubjectModal" style="display: none;">
-                    <div class="modal-card">
+                    <div class="modal-card modal-card-wide">
                         <div class="modal-header">
-                            <h3 id="subjectModalTitle">Add New Subject</h3>
-                            <button class="modal-close-btn" id="closeAddSubjectBtn">&times;</button>
+                            <div class="modal-title-row">
+                                <h3 id="subjectModalTitle">Add New Subject</h3>
+                                <span class="subject-code-badge" id="subCodePreview" style="display:none;"></span>
+                            </div>
+                            <button type="button" class="modal-close-btn" id="closeAddSubjectBtn">&times;</button>
                         </div>
                         <form id="addSubjectForm">
                             <div class="form-error" id="subjectFormError" style="display:none;"></div>
@@ -159,40 +149,93 @@
                                 <input type="text" id="subName" required placeholder="e.g. Mathematics">
                             </div>
                             <div class="form-group">
-                                <label for="subCode">Subject Code *</label>
-                                <input type="text" id="subCode" required placeholder="e.g. MATH101">
-                            </div>
-                            <div class="form-group">
-                                <label for="subClass">Class *</label>
-                                <select id="subClass" required>
-                                    <option value="">Select Class</option>
-                                    <option value="12">12</option>
-                                    <option value="11">11</option>
-                                    <option value="10">10</option>
-                                    <option value="9">9</option>
-                                    <option value="8">8</option>
-                                    <option value="7">7</option>
-                                    <option value="6">6</option>
-                                    <option value="5">5</option>
-                                    <option value="4">4</option>
-                                    <option value="3">3</option>
-                                    <option value="2">2</option>
-                                    <option value="1">1</option>
-                                    <option value="UKG">UKG</option>
-                                    <option value="LKG">LKG</option>
-                                    <option value="NUR">NURSERY</option>
-                                    <option value="KIDSCARE">KIDSCARE</option>
-                                </select>
-                            </div>
-                            <div class="form-group">
                                 <label for="subDesc">Description</label>
-                                <textarea id="subDesc" rows="3" placeholder="Brief syllabus or overview..."></textarea>
+                                <textarea id="subDesc" rows="2" placeholder="Brief syllabus or overview..."></textarea>
+                            </div>
+                            <div class="form-group">
+                                <div class="class-select-header">
+                                    <label>Assign Classes &amp; Teachers (Optional)</label>
+                                    <div class="class-select-controls">
+                                        <span class="selected-count-badge" id="subClassSelectedCount">0 selected</span>
+                                        <label class="select-all-label">
+                                            <input type="checkbox" id="subClassSelectAll">
+                                            Select all
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="class-teacher-list" id="subClassTeacherList">
+                                    Loading classes...
+                                </div>
                             </div>
                             <div class="modal-actions">
                                 <button type="button" class="btn-cancel" id="cancelAddSubjectBtn">Cancel</button>
                                 <button type="submit" class="btn-save" id="subjectSubmitBtn">Save Subject</button>
                             </div>
                         </form>
+                    </div>
+                </div>
+
+                <!-- ASSIGN TO CLASSES MODAL -->
+                <div class="modal-overlay" id="assignSubjectModal" style="display: none;">
+                    <div class="modal-card modal-card-wide">
+                        <div class="modal-header">
+                            <h3 id="assignModalTitle">Assign to Classes</h3>
+                            <button type="button" class="modal-close-btn" id="closeAssignModalBtn">&times;</button>
+                        </div>
+                        <form id="assignSubjectForm">
+                            <div class="form-error" id="assignFormError" style="display:none;"></div>
+                            <div class="form-success" id="assignFormSuccess" style="display:none;"></div>
+
+                            <div class="assign-subject-meta" id="assignSubjectMeta"></div>
+
+                            <div class="form-group">
+                                <div class="class-select-header">
+                                    <label>Select Classes *</label>
+                                    <div class="class-select-controls">
+                                        <span class="selected-count-badge" id="assignSelectedCount">0 selected</span>
+                                        <label class="select-all-label">
+                                            <input type="checkbox" id="assignSelectAll">
+                                            Select all
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="class-checkbox-grid" id="assignClassList">
+                                    Loading classes...
+                                </div>
+                            </div>
+
+                            <div class="form-row-split">
+                                <div class="form-group">
+                                    <label for="assignTeacher">Teacher (Optional)</label>
+                                    <select id="assignTeacher">
+                                        <option value="">Unassigned</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="assignPeriods">Periods / Week (Optional)</label>
+                                    <input type="number" id="assignPeriods" min="1" max="40" placeholder="e.g. 5">
+                                </div>
+                            </div>
+
+                            <div class="modal-actions">
+                                <button type="button" class="btn-cancel" id="cancelAssignModalBtn">Close</button>
+                                <button type="submit" class="btn-save" id="assignSubmitBtn">Assign Classes</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- ASSIGNED CLASSES LIST MODAL -->
+                <div class="modal-overlay" id="assignedClassesModal" style="display: none;">
+                    <div class="modal-card">
+                        <div class="modal-header">
+                            <h3 id="assignedClassesModalTitle">Assigned Classes</h3>
+                            <button type="button" class="modal-close-btn" id="closeAssignedClassesBtn">&times;</button>
+                        </div>
+                        <div id="assignedClassesBody" class="assigned-classes-body"></div>
+                        <div class="modal-actions">
+                            <button type="button" class="btn-cancel" id="okAssignedClassesBtn">Close</button>
+                        </div>
                     </div>
                 </div>
 

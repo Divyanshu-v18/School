@@ -386,3 +386,244 @@
   font-size: 27px;
   color: var(--text-dark);
 }
+
+
+/* ── Class Subjects Management Panel & Modals ─────────────────────── */
+.class-subjects-panel {
+    margin-bottom: 24px;
+}
+
+.panel-actions-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.btn-solid-olive {
+    height: 36px;
+    padding: 0 14px;
+    border: none;
+    border-radius: var(--radius-md, 8px);
+    background: var(--olive, #59644a);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.btn-solid-olive:hover {
+    background: var(--olive-dark, #454f39);
+}
+
+.btn-outline-olive {
+    height: 36px;
+    padding: 0 14px;
+    border: 1px solid #c5d1b8;
+    border-radius: var(--radius-md, 8px);
+    background: #f4f7f1;
+    color: var(--olive-dark, #454f39);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.btn-outline-olive:hover {
+    background: #e8efe1;
+}
+
+.inline-feedback {
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    margin-bottom: 12px;
+    background: #eef4ec;
+    border: 1px solid #c5d6bf;
+    color: #2f4f28;
+}
+
+.inline-feedback.is-error {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #b91c1c;
+}
+
+.cd-code-badge {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #edf2e8;
+    color: var(--olive-dark, #454f39);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+}
+
+.cd-row-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.cd-edit-btn,
+.cd-remove-btn {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.cd-edit-btn {
+    border: 1px solid #d1d5db;
+    background: #fff;
+    color: var(--text-dark, #1f2937);
+}
+
+.cd-edit-btn:hover {
+    background: #f3f4f6;
+}
+
+.cd-remove-btn {
+    border: 1px solid #fecaca;
+    background: #fef2f2;
+    color: #b91c1c;
+}
+
+.cd-remove-btn:hover {
+    background: #fee2e2;
+}
+
+.cd-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(17, 24, 39, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1200;
+    padding: 16px;
+}
+
+.cd-modal-card {
+    width: 100%;
+    max-width: 480px;
+    background: #fff;
+    border-radius: 12px;
+    padding: 20px 22px;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.16);
+}
+
+.cd-modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+}
+
+.cd-modal-header h3 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.cd-modal-close {
+    border: none;
+    background: transparent;
+    font-size: 22px;
+    line-height: 1;
+    color: var(--text-muted, #6b7280);
+    cursor: pointer;
+}
+
+.cd-form-error {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #b91c1c;
+    font-size: 13px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    margin-bottom: 12px;
+}
+
+.cd-mode-toggle {
+    display: flex;
+    gap: 16px;
+    margin-bottom: 12px;
+    font-size: 13.5px;
+}
+
+.cd-mode-toggle label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.cd-form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 12px;
+}
+
+.cd-form-group label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-dark, #1f2937);
+}
+
+.cd-form-group input,
+.cd-form-group select,
+.cd-form-group textarea {
+    padding: 8px 10px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    font-size: 13.5px;
+    font-family: inherit;
+}
+
+.cd-form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.cd-helper-text {
+    font-size: 13px;
+    color: var(--text-muted, #6b7280);
+    margin: 0 0 14px;
+}
+
+.cd-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.cd-btn-cancel {
+    height: 36px;
+    padding: 0 14px;
+    border: 1px solid #d1d5db;
+    background: #fff;
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.cd-btn-save {
+    height: 36px;
+    padding: 0 16px;
+    border: none;
+    background: var(--olive, #59644a);
+    color: #fff;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.cd-btn-save:hover {
+    background: var(--olive-dark, #454f39);
+}

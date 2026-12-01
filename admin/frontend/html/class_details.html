@@ -124,6 +124,38 @@
         </div>
 
 
+        <section class="detail-panel class-subjects-panel">
+          <div class="panel-heading">
+            <div>
+              <h3>Class Subjects</h3>
+              <p>Subjects assigned to this class, with teacher and weekly periods</p>
+            </div>
+            <div class="panel-actions-group">
+              <button type="button" class="btn-outline-olive" id="openCopySubjectsBtn">Copy from Class</button>
+              <button type="button" class="btn-solid-olive" id="openAddClassSubjectBtn">+ Add Subject</button>
+            </div>
+          </div>
+          <div class="inline-feedback" id="classSubjectsFeedback" style="display:none;"></div>
+          <div class="section-table-wrap">
+            <table class="section-table">
+              <thead>
+                <tr>
+                  <th scope="col">Code</th>
+                  <th scope="col">Subject</th>
+                  <th scope="col">Teacher</th>
+                  <th scope="col">Periods / Week</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="classSubjectsTableBody">
+                <tr>
+                  <td colspan="5">Loading subjects...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <section class="detail-panel students-panel">
           <div class="panel-heading">
             <div>
@@ -156,6 +188,116 @@
 
       </section>
     </main>
+  </div>
+
+  <!-- MODAL: ADD SUBJECT TO CLASS -->
+  <div class="cd-modal-overlay" id="addClassSubjectModal" style="display:none;">
+    <div class="cd-modal-card">
+      <div class="cd-modal-header">
+        <h3>Add Subject to Class</h3>
+        <button type="button" class="cd-modal-close" id="closeAddClassSubjectBtn">&times;</button>
+      </div>
+      <form id="addClassSubjectForm">
+        <div class="cd-form-error" id="addClassSubjectError" style="display:none;"></div>
+        <div class="cd-mode-toggle">
+          <label><input type="radio" name="addSubMode" value="existing" checked> Pick existing subject</label>
+          <label><input type="radio" name="addSubMode" value="new"> Create new subject</label>
+        </div>
+
+        <div id="existingSubjectGroup" class="cd-form-group">
+          <label for="csExistingSubject">Subject *</label>
+          <select id="csExistingSubject">
+            <option value="">Select a subject...</option>
+          </select>
+        </div>
+
+        <div id="newSubjectGroup" style="display:none;">
+          <div class="cd-form-group">
+            <label for="csNewSubjectName">New Subject Name *</label>
+            <input type="text" id="csNewSubjectName" placeholder="e.g. Computer Science">
+          </div>
+          <div class="cd-form-group">
+            <label for="csNewSubjectDesc">Description</label>
+            <textarea id="csNewSubjectDesc" rows="2" placeholder="Optional description..."></textarea>
+          </div>
+        </div>
+
+        <div class="cd-form-row">
+          <div class="cd-form-group">
+            <label for="csAddTeacher">Teacher (Optional)</label>
+            <select id="csAddTeacher">
+              <option value="">Unassigned</option>
+            </select>
+          </div>
+          <div class="cd-form-group">
+            <label for="csAddPeriods">Periods / Week</label>
+            <input type="number" id="csAddPeriods" min="1" max="40" placeholder="e.g. 5">
+          </div>
+        </div>
+
+        <div class="cd-modal-actions">
+          <button type="button" class="cd-btn-cancel" id="cancelAddClassSubjectBtn">Cancel</button>
+          <button type="submit" class="cd-btn-save">Add to Class</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: EDIT CLASS SUBJECT -->
+  <div class="cd-modal-overlay" id="editClassSubjectModal" style="display:none;">
+    <div class="cd-modal-card">
+      <div class="cd-modal-header">
+        <h3 id="editClassSubjectTitle">Edit Class Subject</h3>
+        <button type="button" class="cd-modal-close" id="closeEditClassSubjectBtn">&times;</button>
+      </div>
+      <form id="editClassSubjectForm">
+        <div class="cd-form-error" id="editClassSubjectError" style="display:none;"></div>
+        <div class="cd-form-row">
+          <div class="cd-form-group">
+            <label for="csEditTeacher">Teacher</label>
+            <select id="csEditTeacher">
+              <option value="">Unassigned</option>
+            </select>
+          </div>
+          <div class="cd-form-group">
+            <label for="csEditPeriods">Periods / Week</label>
+            <input type="number" id="csEditPeriods" min="1" max="40" placeholder="e.g. 5">
+          </div>
+        </div>
+        <div class="cd-form-group">
+          <label for="csEditNotes">Class Notes</label>
+          <textarea id="csEditNotes" rows="2" placeholder="Optional syllabus note for this class..."></textarea>
+        </div>
+        <div class="cd-modal-actions">
+          <button type="button" class="cd-btn-cancel" id="cancelEditClassSubjectBtn">Cancel</button>
+          <button type="submit" class="cd-btn-save">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: COPY SUBJECTS FROM ANOTHER CLASS -->
+  <div class="cd-modal-overlay" id="copySubjectsModal" style="display:none;">
+    <div class="cd-modal-card">
+      <div class="cd-modal-header">
+        <h3>Copy Subjects from Another Class</h3>
+        <button type="button" class="cd-modal-close" id="closeCopySubjectsBtn">&times;</button>
+      </div>
+      <form id="copySubjectsForm">
+        <div class="cd-form-error" id="copySubjectsError" style="display:none;"></div>
+        <div class="cd-form-group">
+          <label for="copySourceClass">Source Class *</label>
+          <select id="copySourceClass" required>
+            <option value="">Select source class...</option>
+          </select>
+        </div>
+        <p class="cd-helper-text">All subjects from the selected class will be copied to this class. Already-assigned subjects will be skipped.</p>
+        <div class="cd-modal-actions">
+          <button type="button" class="cd-btn-cancel" id="cancelCopySubjectsBtn">Cancel</button>
+          <button type="submit" class="cd-btn-save">Copy Subjects</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <script src="../js/api.js"></script>

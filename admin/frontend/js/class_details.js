@@ -228,6 +228,135 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    let currentClassObj = null;
+    let allClassesCache = [];
+    let allSubjectsCache = [];
+    let allTeachersCache = [];
+    let classSubjectsList = [];
+    let editingAssignment = null;
+
+    function showClassFeedback(msg, isError = false) {
+        const el = document.getElementById("classSubjectsFeedback");
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.toggle("is-error", isError);
+        el.style.display = "block";
+    }
+
+    function showCdError(elId, msg) {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        el.textContent = msg;
+        el.style.display = "block";
+    }
+
+    function clearCdError(elId) {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        el.textContent = "";
+        el.style.display = "none";
+    }
+
+    function populateTeacherSelect(selectEl) {
+        if (!selectEl) return;
+        const first = document.createElement("option");
+        first.value = "";
+        first.textContent = "Unassigned";
+        selectEl.replaceChildren(first);
+        allTeachersCache.forEach(t => {
+            const opt = document.createElement("option");
+            opt.value = String(t.teacher_id);
+            opt.textContent = t.full_name || `Teacher #${t.teacher_id}`;
+            selectEl.appendChild(opt);
+        });
+    }
+
+    async function loadClassMetaCaches() {
+        try {
+            const [clsRes, subRes, tchRes] = await Promise.all([
+                authenticatedFetch(`${apiBase}/classes`),
+                authenticatedFetch(`${apiBase}/subjects`),
+                authenticatedFetch(`${apiBase}/teachers`),
+            ]);
+            if (clsRes.ok) {
+                const clsData = await clsRes.json();
+                if (Array.isArray(clsData)) {
+                    allClassesCache = clsData;
+                    const targetVal = selectedClassValue.trim().toLowerCase();
+                    const targetDisp = selectedClass.trim().toLowerCase();
+                    currentClassObj = allClassesCache.find(c =>
+                        String(c.name ?? "").trim().toLowerCase() === targetVal ||
+                        String(c.display_name ?? "").trim().toLowerCase() === targetDisp
+                    ) || null;
+                }
+            }
+            if (subRes.ok) {
+                const subData = await subRes.json();
+                if (Array.isArray(subData)) allSubjectsCache = subData;
+            }
+            if (tchRes.ok) {
+                const tchData = await tchRes.json();
+                if (Array.isArray(tchData)) allTeachersCache = tchData;
+            }
+        } catch (err) {
+            console.warn("Could not load class/subject/teacher metadata:", err);
+        }
+    }
+
+    function renderClassSubjectsTable(matchedSubjects) {
+        const tbody = document.getElementById("classSubjectsTableBody");
+        if (!tbody) return;
+
+        tbody.replaceChildren();
+        if (!matchedSubjects.length) {
+            showTableMessage(tbody, 5, `No subjects assigned to ${selectedClass} yet.`);
+            return;
+        }
+
+        matchedSubjects.forEach(item => {
+            const tr = document.createElement("tr");
+
+            const tdCode = document.createElement("td");
+            const badge = document.createElement("span");
+            badge.className = "cd-code-badge";
+            badge.textContent = String(item.subject_code || "—");
+            tdCode.appendChild(badge);
+
+            const tdName = document.createElement("td");
+            const strong = document.createElement("strong");
+            strong.textContent = String(item.subject_name ?? "");
+            tdName.appendChild(strong);
+
+            const tdTeacher = document.createElement("td");
+            tdTeacher.textContent = item.teacher_name || "Unassigned";
+
+            const tdPeriods = document.createElement("td");
+            tdPeriods.textContent = item.periods_per_week ? `${item.periods_per_week} / wk` : "—";
+
+            const tdActions = document.createElement("td");
+            const actionsWrap = document.createElement("div");
+            actionsWrap.className = "cd-row-actions";
+
+            const editBtn = document.createElement("button");
+            editBtn.type = "button";
+            editBtn.className = "cd-edit-btn";
+            editBtn.textContent = "Edit";
+            editBtn.addEventListener("click", () => openEditClassSubjectModal(item));
+
+            const removeBtn = document.createElement("button");
+            removeBtn.type = "button";
+            removeBtn.className = "cd-remove-btn";
+            removeBtn.textContent = "Remove";
+            removeBtn.addEventListener("click", () => removeClassSubject(item));
+
+            actionsWrap.append(editBtn, removeBtn);
+            tdActions.appendChild(actionsWrap);
+
+            tr.append(tdCode, tdName, tdTeacher, tdPeriods, tdActions);
+            tbody.appendChild(tr);
+        });
+    }
+
     async function updateClassSubjects() {
         const countEl = document.getElementById("subjectsCount");
         const listEl = document.getElementById("subjectsTooltipList");
@@ -236,26 +365,22 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!countEl || !listEl) return;
 
         try {
-            const response = await authenticatedFetch(`${apiBase}/subjects`);
+            if (!currentClassObj) {
+                await loadClassMetaCaches();
+            }
+            if (!currentClassObj) {
+                throw new Error("Class not found in system");
+            }
+
+            const response = await authenticatedFetch(`${apiBase}/classes/${currentClassObj.id}/subjects`);
             if (!response.ok) throw new Error("Failed to load subjects");
 
-            const allSubjects = await response.json();
-            if (!Array.isArray(allSubjects)) {
+            const matchedSubjects = await response.json();
+            if (!Array.isArray(matchedSubjects)) {
                 throw new Error("Invalid subjects response");
             }
 
-            const targetClass = selectedClassValue.trim().toLowerCase();
-            const targetDisplayName = selectedClass.trim().toLowerCase();
-
-            const matchedSubjects = allSubjects.filter(subject => {
-                const subjectClass = String(subject.class_name ?? "")
-                    .trim()
-                    .toLowerCase();
-
-                return subjectClass === targetClass ||
-                    subjectClass === targetDisplayName;
-            });
-
+            classSubjectsList = matchedSubjects;
             countEl.textContent = String(matchedSubjects.length);
 
             if (noteEl) {
@@ -271,25 +396,26 @@ document.addEventListener("DOMContentLoaded", () => {
                 item.className = "tooltip-empty";
                 item.textContent = `No subjects assigned to ${selectedClass}`;
                 listEl.appendChild(item);
-                return;
+            } else {
+                matchedSubjects.forEach(subject => {
+                    const item = document.createElement("li");
+                    item.className = "subjects-tooltip-item";
+
+                    const name = document.createElement("span");
+                    name.className = "tooltip-subject-name";
+                    name.textContent = String(subject.subject_name ?? "");
+                    name.title = String(subject.subject_name ?? "");
+
+                    const code = document.createElement("span");
+                    code.className = "tooltip-subject-code";
+                    code.textContent = String(subject.subject_code || "—");
+
+                    item.append(name, code);
+                    listEl.appendChild(item);
+                });
             }
 
-            matchedSubjects.forEach(subject => {
-                const item = document.createElement("li");
-                item.className = "subjects-tooltip-item";
-
-                const name = document.createElement("span");
-                name.className = "tooltip-subject-name";
-                name.textContent = String(subject.subject_name ?? "");
-                name.title = String(subject.subject_name ?? "");
-
-                const code = document.createElement("span");
-                code.className = "tooltip-subject-code";
-                code.textContent = String(subject.subject_code || "—");
-
-                item.append(name, code);
-                listEl.appendChild(item);
-            });
+            renderClassSubjectsTable(matchedSubjects);
         } catch (error) {
             console.warn("Could not load subjects for class:", error);
             countEl.textContent = "0";
@@ -298,7 +424,268 @@ document.addEventListener("DOMContentLoaded", () => {
             item.className = "tooltip-empty";
             item.textContent = "Unable to load subjects";
             listEl.replaceChildren(item);
+
+            const tbody = document.getElementById("classSubjectsTableBody");
+            if (tbody) showTableMessage(tbody, 5, "Unable to load class subjects.");
         }
+    }
+
+    // ── Class Subjects Modals & Actions ───────────────────────────────────
+    const addCsModal = document.getElementById("addClassSubjectModal");
+    const addCsForm = document.getElementById("addClassSubjectForm");
+    const editCsModal = document.getElementById("editClassSubjectModal");
+    const editCsForm = document.getElementById("editClassSubjectForm");
+    const copyModal = document.getElementById("copySubjectsModal");
+    const copyForm = document.getElementById("copySubjectsForm");
+
+    async function openAddClassSubjectModal() {
+        await loadClassMetaCaches();
+        if (addCsForm) addCsForm.reset();
+        clearCdError("addClassSubjectError");
+
+        const existingGroup = document.getElementById("existingSubjectGroup");
+        const newGroup = document.getElementById("newSubjectGroup");
+        if (existingGroup) existingGroup.style.display = "flex";
+        if (newGroup) newGroup.style.display = "none";
+
+        const subSelect = document.getElementById("csExistingSubject");
+        if (subSelect) {
+            const assignedIds = new Set(classSubjectsList.map(s => Number(s.subject_id)));
+            const first = document.createElement("option");
+            first.value = "";
+            first.textContent = "Select a subject...";
+            subSelect.replaceChildren(first);
+
+            allSubjectsCache.forEach(s => {
+                const opt = document.createElement("option");
+                opt.value = String(s.id);
+                const already = assignedIds.has(Number(s.id));
+                opt.textContent = `${s.name} (${s.code})${already ? " — Already assigned" : ""}`;
+                if (already) opt.disabled = true;
+                subSelect.appendChild(opt);
+            });
+        }
+        populateTeacherSelect(document.getElementById("csAddTeacher"));
+        if (addCsModal) addCsModal.style.display = "flex";
+    }
+
+    function openEditClassSubjectModal(item) {
+        editingAssignment = item;
+        clearCdError("editClassSubjectError");
+        const titleEl = document.getElementById("editClassSubjectTitle");
+        if (titleEl) titleEl.textContent = `Edit ${item.subject_name} (${item.subject_code})`;
+
+        const tchEl = document.getElementById("csEditTeacher");
+        populateTeacherSelect(tchEl);
+        if (tchEl) tchEl.value = item.teacher_id ? String(item.teacher_id) : "";
+
+        const perEl = document.getElementById("csEditPeriods");
+        if (perEl) perEl.value = item.periods_per_week ? String(item.periods_per_week) : "";
+
+        const notesEl = document.getElementById("csEditNotes");
+        if (notesEl) notesEl.value = item.notes || "";
+
+        if (editCsModal) editCsModal.style.display = "flex";
+    }
+
+    async function openCopySubjectsModal() {
+        await loadClassMetaCaches();
+        if (copyForm) copyForm.reset();
+        clearCdError("copySubjectsError");
+
+        const srcSelect = document.getElementById("copySourceClass");
+        if (srcSelect) {
+            const first = document.createElement("option");
+            first.value = "";
+            first.textContent = "Select source class...";
+            srcSelect.replaceChildren(first);
+            allClassesCache.forEach(c => {
+                if (currentClassObj && Number(c.id) === Number(currentClassObj.id)) return;
+                const opt = document.createElement("option");
+                opt.value = String(c.id);
+                opt.textContent = `${c.display_name || c.name} (${c.subject_count || 0} subjects)`;
+                srcSelect.appendChild(opt);
+            });
+        }
+        if (copyModal) copyModal.style.display = "flex";
+    }
+
+    async function removeClassSubject(item) {
+        if (!confirm(`Remove "${item.subject_name}" from ${selectedClass}?`)) return;
+        try {
+            const res = await authenticatedFetch(`${apiBase}/class-subjects/${item.id}`, {
+                method: "DELETE",
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                showClassFeedback(data?.detail || "Failed to remove subject from class.", true);
+                return;
+            }
+            showClassFeedback(`Removed "${item.subject_name}" from ${selectedClass}.`);
+            await updateClassSubjects();
+        } catch (err) {
+            showClassFeedback("Network error while removing subject.", true);
+        }
+    }
+
+    document.querySelectorAll('input[name="addSubMode"]').forEach(radio => {
+        radio.addEventListener("change", () => {
+            const isNew = radio.value === "new" && radio.checked;
+            const existingGroup = document.getElementById("existingSubjectGroup");
+            const newGroup = document.getElementById("newSubjectGroup");
+            if (existingGroup) existingGroup.style.display = isNew ? "none" : "flex";
+            if (newGroup) newGroup.style.display = isNew ? "block" : "none";
+        });
+    });
+
+    const openAddCsBtn = document.getElementById("openAddClassSubjectBtn");
+    const closeAddCsBtn = document.getElementById("closeAddClassSubjectBtn");
+    const cancelAddCsBtn = document.getElementById("cancelAddClassSubjectBtn");
+    if (openAddCsBtn) openAddCsBtn.addEventListener("click", openAddClassSubjectModal);
+    if (closeAddCsBtn) closeAddCsBtn.addEventListener("click", () => { if (addCsModal) addCsModal.style.display = "none"; });
+    if (cancelAddCsBtn) cancelAddCsBtn.addEventListener("click", () => { if (addCsModal) addCsModal.style.display = "none"; });
+
+    const closeEditCsBtn = document.getElementById("closeEditClassSubjectBtn");
+    const cancelEditCsBtn = document.getElementById("cancelEditClassSubjectBtn");
+    if (closeEditCsBtn) closeEditCsBtn.addEventListener("click", () => { if (editCsModal) editCsModal.style.display = "none"; });
+    if (cancelEditCsBtn) cancelEditCsBtn.addEventListener("click", () => { if (editCsModal) editCsModal.style.display = "none"; });
+
+    const openCopyBtn = document.getElementById("openCopySubjectsBtn");
+    const closeCopyBtn = document.getElementById("closeCopySubjectsBtn");
+    const cancelCopyBtn = document.getElementById("cancelCopySubjectsBtn");
+    if (openCopyBtn) openCopyBtn.addEventListener("click", openCopySubjectsModal);
+    if (closeCopyBtn) closeCopyBtn.addEventListener("click", () => { if (copyModal) copyModal.style.display = "none"; });
+    if (cancelCopyBtn) cancelCopyBtn.addEventListener("click", () => { if (copyModal) copyModal.style.display = "none"; });
+
+    if (addCsForm) {
+        addCsForm.addEventListener("submit", async e => {
+            e.preventDefault();
+            clearCdError("addClassSubjectError");
+            if (!currentClassObj) {
+                showCdError("addClassSubjectError", "Class could not be resolved.");
+                return;
+            }
+
+            const mode = document.querySelector('input[name="addSubMode"]:checked')?.value || "existing";
+            let subjectId = null;
+
+            if (mode === "new") {
+                const name = document.getElementById("csNewSubjectName")?.value.trim() || "";
+                const desc = document.getElementById("csNewSubjectDesc")?.value.trim() || null;
+                if (!name) {
+                    showCdError("addClassSubjectError", "Enter a subject name.");
+                    return;
+                }
+                const createRes = await authenticatedFetch(`${apiBase}/subjects`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ name, description: desc }),
+                });
+                const createData = await createRes.json().catch(() => ({}));
+                if (!createRes.ok) {
+                    showCdError("addClassSubjectError", createData?.detail || "Could not create subject.");
+                    return;
+                }
+                subjectId = Number(createData.id);
+            } else {
+                subjectId = Number(document.getElementById("csExistingSubject")?.value);
+                if (!Number.isSafeInteger(subjectId) || subjectId <= 0) {
+                    showCdError("addClassSubjectError", "Select a subject.");
+                    return;
+                }
+            }
+
+            const teacherRaw = document.getElementById("csAddTeacher")?.value;
+            const teacherId = teacherRaw ? Number(teacherRaw) : null;
+            const periodsRaw = document.getElementById("csAddPeriods")?.value.trim();
+            const periods = periodsRaw ? Number(periodsRaw) : null;
+
+            const assignRes = await authenticatedFetch(`${apiBase}/class-subjects`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    subject_id: subjectId,
+                    class_ids: [Number(currentClassObj.id)],
+                    teacher_id: teacherId,
+                    periods_per_week: periods,
+                }),
+            });
+            const assignData = await assignRes.json().catch(() => ({}));
+            if (!assignRes.ok) {
+                showCdError("addClassSubjectError", assignData?.detail || "Could not assign subject.");
+                return;
+            }
+
+            if (addCsModal) addCsModal.style.display = "none";
+            allSubjectsCache = [];
+            showClassFeedback("Subject added to class.");
+            await updateClassSubjects();
+        });
+    }
+
+    if (editCsForm) {
+        editCsForm.addEventListener("submit", async e => {
+            e.preventDefault();
+            clearCdError("editClassSubjectError");
+            if (!editingAssignment) return;
+
+            const teacherRaw = document.getElementById("csEditTeacher")?.value;
+            const teacherId = teacherRaw ? Number(teacherRaw) : null;
+            const periodsRaw = document.getElementById("csEditPeriods")?.value.trim();
+            const periods = periodsRaw ? Number(periodsRaw) : null;
+            const notes = document.getElementById("csEditNotes")?.value.trim() || null;
+
+            const res = await authenticatedFetch(`${apiBase}/class-subjects/${editingAssignment.id}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    teacher_id: teacherId,
+                    periods_per_week: periods,
+                    notes,
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                showCdError("editClassSubjectError", data?.detail || "Failed to update assignment.");
+                return;
+            }
+            if (editCsModal) editCsModal.style.display = "none";
+            editingAssignment = null;
+            showClassFeedback("Class subject updated.");
+            await updateClassSubjects();
+        });
+    }
+
+    if (copyForm) {
+        copyForm.addEventListener("submit", async e => {
+            e.preventDefault();
+            clearCdError("copySubjectsError");
+            if (!currentClassObj) return;
+
+            const sourceId = Number(document.getElementById("copySourceClass")?.value);
+            if (!Number.isSafeInteger(sourceId) || sourceId <= 0) {
+                showCdError("copySubjectsError", "Select a source class.");
+                return;
+            }
+
+            const res = await authenticatedFetch(`${apiBase}/class-subjects/copy`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    source_class_id: sourceId,
+                    target_class_ids: [Number(currentClassObj.id)],
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                showCdError("copySubjectsError", data?.detail || "Failed to copy subjects.");
+                return;
+            }
+
+            if (copyModal) copyModal.style.display = "none";
+            showClassFeedback(data.message || "Subjects copied.");
+            await updateClassSubjects();
+        });
     }
 
     async function renderSections(students) {
