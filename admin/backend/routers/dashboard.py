@@ -76,7 +76,7 @@ def get_dashboard_stats():
 
             cur_a.execute(
                 "SELECT COUNT(*) AS upcoming_exams "
-                "FROM exams WHERE exam_date >= %s",
+                "FROM exams WHERE COALESCE(start_date, end_date) >= %s",
                 (today,),
             )
             upcoming_exams = cur_a.fetchone()["upcoming_exams"]

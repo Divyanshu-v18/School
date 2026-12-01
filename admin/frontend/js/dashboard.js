@@ -281,10 +281,10 @@ document.addEventListener("DOMContentLoaded", () => {
             examsList.innerHTML = exams.slice(0, 4).map(exam => `
                 <div class="widget-item academic">
                     <div class="item-left">
-                        <span class="item-title">${escapeHtml(exam.exam_name)} - ${escapeHtml(exam.subject)}</span>
-                        <span class="item-meta">Class: ${escapeHtml(exam.class_name)} | Max Marks: ${escapeHtml(exam.max_marks)}</span>
+                        <span class="item-title">${escapeHtml(exam.name || exam.exam_name)}</span>
+                        <span class="item-meta">${escapeHtml(exam.term || "Exam")} | Classes: ${escapeHtml(exam.classes_count ?? 0)} | Max Marks: ${escapeHtml(exam.default_max_marks ?? exam.max_marks ?? 100)}</span>
                     </div>
-                    <span class="item-badge badge-exam">${escapeHtml(exam.exam_date)}</span>
+                    <span class="item-badge badge-exam">${escapeHtml(exam.start_date || exam.exam_date || "TBD")}</span>
                 </div>
             `).join("");
 

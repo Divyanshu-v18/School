@@ -1,146 +1,539 @@
 """
-Exams and exam results management router.
+Exams, exam classes, exam class-subjects, and exam results router.
+An exam is a term/label that participating classes and their class_subjects attach to.
 """
 
 import logging
-from typing import Optional
+from typing import List, Optional
+
 from fastapi import APIRouter, HTTPException
 
 from database import db_cursor
-from models.exam import Exam, ExamResult
+from models.exam import (
+    ExamAddClasses,
+    ExamClassSubjectUpdate,
+    ExamCreate,
+    ExamDuplicate,
+    ExamUpdate,
+    ResultBatchUpsert,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Exams"])
 
 
-def _resolve_exam_subject(cur, exam: Exam):
-    """Resolve class_name, subject, and optional class_subject_id for an exam payload."""
-    if exam.class_subject_id is not None:
+def _validate_exam_fields(
+    name: str,
+    default_max_marks: int,
+    start_date,
+    end_date,
+) -> str:
+    clean_name = " ".join(name.strip().split())
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Exam name is required.")
+    if default_max_marks <= 0:
+        raise HTTPException(status_code=400, detail="Default max marks must be a positive number.")
+    if start_date and end_date and end_date < start_date:
+        raise HTTPException(status_code=400, detail="End date cannot be earlier than start date.")
+    return clean_name
+
+
+def _validate_class_ids(cur, class_ids: List[int]) -> List[int]:
+    unique_ids = list(dict.fromkeys(class_ids))
+    if not unique_ids:
+        raise HTTPException(status_code=400, detail="Select at least one class for the exam.")
+    placeholders = ", ".join(["%s"] * len(unique_ids))
+    cur.execute(f"SELECT id FROM classes WHERE id IN ({placeholders})", tuple(unique_ids))
+    found = {r["id"] for r in cur.fetchall()}
+    if len(found) != len(unique_ids):
+        raise HTTPException(status_code=404, detail="One or more selected classes were not found.")
+    return unique_ids
+
+
+def _populate_exam_class_subjects(cur, exam_id: int, class_ids: List[int]) -> int:
+    """Create exam_class_subjects rows for every class_subject belonging to `class_ids`."""
+    if not class_ids:
+        return 0
+    placeholders = ", ".join(["%s"] * len(class_ids))
+    cur.execute(
+        f"SELECT id FROM class_subjects WHERE class_id IN ({placeholders})",
+        tuple(class_ids),
+    )
+    cs_ids = [r["id"] for r in cur.fetchall()]
+    if not cs_ids:
+        return 0
+
+    cur.execute(
+        "SELECT class_subject_id FROM exam_class_subjects WHERE exam_id = %s",
+        (exam_id,),
+    )
+    existing = {r["class_subject_id"] for r in cur.fetchall()}
+
+    created = 0
+    for cs_id in cs_ids:
+        if cs_id in existing:
+            continue
         cur.execute(
             """
-            SELECT cs.id, c.name AS class_name, s.name AS subject_name
-            FROM class_subjects cs
-            INNER JOIN classes c ON cs.class_id = c.id
-            INNER JOIN subjects s ON cs.subject_id = s.id
-            WHERE cs.id = %s
+            INSERT INTO exam_class_subjects (exam_id, class_subject_id, max_marks, is_active)
+            VALUES (%s, %s, NULL, TRUE)
             """,
-            (exam.class_subject_id,),
+            (exam_id, cs_id),
         )
-        row = cur.fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="Assigned class subject not found.")
-        return row["class_name"], row["subject_name"], exam.class_subject_id
-
-    class_name = (exam.class_name or "").strip()
-    subject = (exam.subject or "").strip()
-    if not class_name or not subject:
-        raise HTTPException(
-            status_code=400,
-            detail="Please provide a class and subject (or class_subject_id).",
-        )
-    return class_name, subject, None
+        existing.add(cs_id)
+        created += 1
+    return created
 
 
 @router.get("/exams")
-def get_exams(class_name: Optional[str] = None):
-    """Retrieve exams, optionally filtered by class name."""
+def get_exams(class_id: Optional[int] = None, search: Optional[str] = None):
+    """Retrieve all exams with participating classes and subject counts."""
     try:
         with db_cursor(database="school_management", dictionary=True) as (cur, _):
-            base_select = """
-                SELECT
-                    e.exam_id,
-                    e.exam_name,
-                    COALESCE(c.name, e.class_name) AS class_name,
-                    COALESCE(s.name, e.subject) AS subject,
-                    s.code AS subject_code,
-                    e.class_subject_id,
-                    e.exam_date,
-                    e.max_marks,
-                    e.created_at
-                FROM exams e
-                LEFT JOIN class_subjects cs ON e.class_subject_id = cs.id
-                LEFT JOIN classes c ON cs.class_id = c.id
-                LEFT JOIN subjects s ON cs.subject_id = s.id
-            """
-            if class_name:
-                cur.execute(
-                    base_select + " WHERE COALESCE(c.name, e.class_name) = %s ORDER BY e.exam_date ASC",
-                    (class_name,),
+            conditions = []
+            params = []
+
+            if class_id is not None:
+                conditions.append(
+                    "EXISTS (SELECT 1 FROM exam_classes ec_f WHERE ec_f.exam_id = e.id AND ec_f.class_id = %s)"
                 )
-            else:
-                cur.execute(base_select + " ORDER BY e.exam_date ASC")
+                params.append(class_id)
+
+            if search and search.strip():
+                term = f"%{search.strip()}%"
+                conditions.append("(e.name LIKE %s OR e.term LIKE %s OR e.academic_year LIKE %s)")
+                params.extend([term, term, term])
+
+            where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+
+            cur.execute(
+                f"""
+                SELECT
+                    e.id,
+                    e.name,
+                    e.academic_year,
+                    e.term,
+                    e.start_date,
+                    e.end_date,
+                    e.default_max_marks,
+                    e.created_at,
+                    e.updated_at,
+                    COUNT(DISTINCT ec.class_id) AS classes_count,
+                    COUNT(DISTINCT CASE WHEN ecs.is_active THEN ecs.id END) AS subjects_count
+                FROM exams e
+                LEFT JOIN exam_classes ec ON ec.exam_id = e.id
+                LEFT JOIN exam_class_subjects ecs ON ecs.exam_id = e.id
+                {where_clause}
+                GROUP BY e.id
+                ORDER BY COALESCE(e.start_date, e.created_at) DESC, e.id DESC
+                """,
+                tuple(params),
+            )
+            exams = cur.fetchall()
+
+            if exams:
+                exam_ids = [e["id"] for e in exams]
+                placeholders = ", ".join(["%s"] * len(exam_ids))
+                cur.execute(
+                    f"""
+                    SELECT
+                        ec.exam_id,
+                        c.id AS class_id,
+                        c.name,
+                        c.display_name
+                    FROM exam_classes ec
+                    INNER JOIN classes c ON ec.class_id = c.id
+                    WHERE ec.exam_id IN ({placeholders})
+                    ORDER BY c.sort_order ASC, c.id ASC
+                    """,
+                    tuple(exam_ids),
+                )
+                by_exam = {}
+                for row in cur.fetchall():
+                    by_exam.setdefault(row["exam_id"], []).append(
+                        {
+                            "class_id": row["class_id"],
+                            "name": row["name"],
+                            "display_name": row["display_name"],
+                        }
+                    )
+                for ex in exams:
+                    ex["classes"] = by_exam.get(ex["id"], [])
+
+            return exams
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Failed to load exams")
+        raise HTTPException(status_code=500, detail="An internal server error occurred.")
+
+
+@router.get("/exams/{exam_id}")
+def get_exam_detail(exam_id: int):
+    """Retrieve a single exam with its participating classes and exam_class_subjects."""
+    try:
+        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+            cur.execute("SELECT * FROM exams WHERE id = %s", (exam_id,))
+            exam = cur.fetchone()
+            if not exam:
+                raise HTTPException(status_code=404, detail="Exam not found.")
+
+            cur.execute(
+                """
+                SELECT c.id AS class_id, c.name, c.display_name
+                FROM exam_classes ec
+                INNER JOIN classes c ON ec.class_id = c.id
+                WHERE ec.exam_id = %s
+                ORDER BY c.sort_order ASC, c.id ASC
+                """,
+                (exam_id,),
+            )
+            exam["classes"] = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT
+                    ecs.id,
+                    ecs.exam_id,
+                    ecs.class_subject_id,
+                    ecs.max_marks,
+                    COALESCE(ecs.max_marks, e.default_max_marks) AS effective_max_marks,
+                    ecs.is_active,
+                    c.id AS class_id,
+                    c.name AS class_name,
+                    c.display_name AS class_display_name,
+                    s.id AS subject_id,
+                    s.name AS subject_name,
+                    s.code AS subject_code
+                FROM exam_class_subjects ecs
+                INNER JOIN exams e ON ecs.exam_id = e.id
+                INNER JOIN class_subjects cs ON ecs.class_subject_id = cs.id
+                INNER JOIN classes c ON cs.class_id = c.id
+                INNER JOIN subjects s ON cs.subject_id = s.id
+                WHERE ecs.exam_id = %s
+                ORDER BY c.sort_order ASC, c.id ASC, s.name ASC
+                """,
+                (exam_id,),
+            )
+            exam["class_subjects"] = cur.fetchall()
+            return exam
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Failed to load exam %s", exam_id)
+        raise HTTPException(status_code=500, detail="An internal server error occurred.")
+
+
+@router.get("/exams/{exam_id}/class-subjects")
+def get_exam_class_subjects(
+    exam_id: int,
+    class_id: Optional[int] = None,
+    include_inactive: bool = False,
+):
+    """List exam_class_subjects for an exam, optionally filtered by class_id."""
+    try:
+        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+            cur.execute("SELECT id FROM exams WHERE id = %s", (exam_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Exam not found.")
+
+            conditions = ["ecs.exam_id = %s"]
+            params = [exam_id]
+            if class_id is not None:
+                conditions.append("c.id = %s")
+                params.append(class_id)
+            if not include_inactive:
+                conditions.append("ecs.is_active = TRUE")
+
+            cur.execute(
+                f"""
+                SELECT
+                    ecs.id,
+                    ecs.exam_id,
+                    ecs.class_subject_id,
+                    ecs.max_marks,
+                    COALESCE(ecs.max_marks, e.default_max_marks) AS effective_max_marks,
+                    ecs.is_active,
+                    c.id AS class_id,
+                    c.name AS class_name,
+                    c.display_name AS class_display_name,
+                    s.id AS subject_id,
+                    s.name AS subject_name,
+                    s.code AS subject_code
+                FROM exam_class_subjects ecs
+                INNER JOIN exams e ON ecs.exam_id = e.id
+                INNER JOIN class_subjects cs ON ecs.class_subject_id = cs.id
+                INNER JOIN classes c ON cs.class_id = c.id
+                INNER JOIN subjects s ON cs.subject_id = s.id
+                WHERE {' AND '.join(conditions)}
+                ORDER BY c.sort_order ASC, c.id ASC, s.name ASC
+                """,
+                tuple(params),
+            )
             return cur.fetchall()
     except HTTPException:
         raise
     except Exception:
-        logger.exception("An internal error occurred")
-        raise HTTPException(
-            status_code=500,
-            detail="An internal server error occurred."
-        )
+        logger.exception("Failed to load class subjects for exam %s", exam_id)
+        raise HTTPException(status_code=500, detail="An internal server error occurred.")
 
 
 @router.post("/exams")
-def add_exam(exam: Exam):
-    """Schedule a new examination."""
-    if exam.max_marks <= 0:
-        raise HTTPException(status_code=400, detail="Maximum marks must be a positive number.")
+def create_exam(payload: ExamCreate):
+    """Create an exam for selected classes and auto-populate exam_class_subjects."""
+    clean_name = _validate_exam_fields(
+        payload.name,
+        payload.default_max_marks,
+        payload.start_date,
+        payload.end_date,
+    )
+    academic_year = payload.academic_year.strip() if payload.academic_year and payload.academic_year.strip() else None
+    term = payload.term.strip() if payload.term and payload.term.strip() else None
+
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
-            class_name, subject, class_subject_id = _resolve_exam_subject(cur, exam)
+        with db_cursor(database="school_management", dictionary=True, autocommit=False) as (cur, conn):
+            class_ids = _validate_class_ids(cur, payload.class_ids)
+
             cur.execute(
                 """
-                INSERT INTO exams (exam_name, class_name, subject, class_subject_id, exam_date, max_marks)
+                INSERT INTO exams (name, academic_year, term, start_date, end_date, default_max_marks)
                 VALUES (%s, %s, %s, %s, %s, %s)
                 """,
-                (exam.exam_name, class_name, subject, class_subject_id, exam.exam_date, exam.max_marks),
+                (clean_name, academic_year, term, payload.start_date, payload.end_date, payload.default_max_marks),
             )
-            return {"message": "Exam scheduled successfully", "exam_id": cur.lastrowid}
+            exam_id = cur.lastrowid
+
+            for cid in class_ids:
+                cur.execute(
+                    "INSERT INTO exam_classes (exam_id, class_id) VALUES (%s, %s)",
+                    (exam_id, cid),
+                )
+
+            subjects_created = _populate_exam_class_subjects(cur, exam_id, class_ids)
+            conn.commit()
+
+            return {
+                "message": "Exam created successfully",
+                "id": exam_id,
+                "classes_count": len(class_ids),
+                "subjects_count": subjects_created,
+            }
     except HTTPException:
         raise
     except Exception:
-        logger.exception("An internal error occurred")
-        raise HTTPException(
-            status_code=500,
-            detail="An internal server error occurred."
-        )
+        logger.exception("Failed to create exam")
+        raise HTTPException(status_code=500, detail="An internal server error occurred.")
 
 
 @router.put("/exams/{exam_id}")
-def update_exam(exam_id: int, exam: Exam):
-    """Update an existing examination."""
-    if exam.max_marks <= 0:
-        raise HTTPException(status_code=400, detail="Maximum marks must be a positive number.")
+def update_exam(exam_id: int, payload: ExamUpdate):
+    """Update exam metadata and optionally sync participating classes."""
+    clean_name = _validate_exam_fields(
+        payload.name,
+        payload.default_max_marks,
+        payload.start_date,
+        payload.end_date,
+    )
+    academic_year = payload.academic_year.strip() if payload.academic_year and payload.academic_year.strip() else None
+    term = payload.term.strip() if payload.term and payload.term.strip() else None
+
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
-            cur.execute("SELECT exam_id FROM exams WHERE exam_id = %s", (exam_id,))
+        with db_cursor(database="school_management", dictionary=True, autocommit=False) as (cur, conn):
+            cur.execute("SELECT id FROM exams WHERE id = %s", (exam_id,))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Exam not found.")
 
-            class_name, subject, class_subject_id = _resolve_exam_subject(cur, exam)
+            class_ids = _validate_class_ids(cur, payload.class_ids) if payload.class_ids is not None else None
+
             cur.execute(
                 """
                 UPDATE exams
-                SET exam_name = %s,
-                    class_name = %s,
-                    subject = %s,
-                    class_subject_id = %s,
-                    exam_date = %s,
-                    max_marks = %s
-                WHERE exam_id = %s
+                SET name = %s,
+                    academic_year = %s,
+                    term = %s,
+                    start_date = %s,
+                    end_date = %s,
+                    default_max_marks = %s
+                WHERE id = %s
                 """,
-                (exam.exam_name, class_name, subject, class_subject_id, exam.exam_date, exam.max_marks, exam_id),
+                (clean_name, academic_year, term, payload.start_date, payload.end_date, payload.default_max_marks, exam_id),
             )
-            return {"message": "Exam updated successfully", "exam_id": exam_id}
+
+            if class_ids is not None:
+                cur.execute("SELECT class_id FROM exam_classes WHERE exam_id = %s", (exam_id,))
+                existing_cids = {r["class_id"] for r in cur.fetchall()}
+                desired_cids = set(class_ids)
+
+                removed_cids = existing_cids - desired_cids
+                if removed_cids:
+                    placeholders = ", ".join(["%s"] * len(removed_cids))
+                    cur.execute(
+                        f"""
+                        DELETE FROM exam_class_subjects
+                        WHERE exam_id = %s
+                          AND class_subject_id IN (
+                              SELECT id FROM class_subjects WHERE class_id IN ({placeholders})
+                          )
+                        """,
+                        (exam_id, *removed_cids),
+                    )
+                    cur.execute(
+                        f"DELETE FROM exam_classes WHERE exam_id = %s AND class_id IN ({placeholders})",
+                        (exam_id, *removed_cids),
+                    )
+
+                added_cids = [cid for cid in class_ids if cid not in existing_cids]
+                for cid in added_cids:
+                    cur.execute(
+                        "INSERT INTO exam_classes (exam_id, class_id) VALUES (%s, %s)",
+                        (exam_id, cid),
+                    )
+                _populate_exam_class_subjects(cur, exam_id, class_ids)
+
+            conn.commit()
+            return {"message": "Exam updated successfully", "id": exam_id}
     except HTTPException:
         raise
     except Exception:
-        logger.exception("An internal error occurred")
-        raise HTTPException(
-            status_code=500,
-            detail="An internal server error occurred."
-        )
+        logger.exception("Failed to update exam %s", exam_id)
+        raise HTTPException(status_code=500, detail="An internal server error occurred.")
+
+
+@router.post("/exams/{exam_id}/classes")
+def add_exam_classes(exam_id: int, payload: ExamAddClasses):
+    """Add new classes to an existing exam and auto-generate their exam_class_subjects."""
+    try:
+        with db_cursor(database="school_management", dictionary=True, autocommit=False) as (cur, conn):
+            cur.execute("SELECT id FROM exams WHERE id = %s", (exam_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Exam not found.")
+
+            class_ids = _validate_class_ids(cur, payload.class_ids)
+            cur.execute("SELECT class_id FROM exam_classes WHERE exam_id = %s", (exam_id,))
+            existing_cids = {r["class_id"] for r in cur.fetchall()}
+
+            added_cids = [cid for cid in class_ids if cid not in existing_cids]
+            for cid in added_cids:
+                cur.execute(
+                    "INSERT INTO exam_classes (exam_id, class_id) VALUES (%s, %s)",
+                    (exam_id, cid),
+                )
+
+            subjects_created = _populate_exam_class_subjects(cur, exam_id, class_ids)
+            conn.commit()
+            return {
+                "message": "Classes added to exam",
+                "added_classes": len(added_cids),
+                "subjects_created": subjects_created,
+            }
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Failed to add classes to exam %s", exam_id)
+        raise HTTPException(status_code=500, detail="An internal server error occurred.")
+
+
+@router.post("/exams/{exam_id}/duplicate")
+def duplicate_exam(exam_id: int, payload: ExamDuplicate):
+    """Duplicate an exam, its participating classes, and all exam_class_subjects settings under a new name."""
+    clean_name = " ".join(payload.name.strip().split())
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="New exam name is required.")
+
+    try:
+        with db_cursor(database="school_management", dictionary=True, autocommit=False) as (cur, conn):
+            cur.execute("SELECT * FROM exams WHERE id = %s", (exam_id,))
+            src = cur.fetchone()
+            if not src:
+                raise HTTPException(status_code=404, detail="Exam not found.")
+
+            cur.execute(
+                """
+                INSERT INTO exams (name, academic_year, term, start_date, end_date, default_max_marks)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    clean_name,
+                    src["academic_year"],
+                    src["term"],
+                    src["start_date"],
+                    src["end_date"],
+                    src["default_max_marks"],
+                ),
+            )
+            new_exam_id = cur.lastrowid
+
+            cur.execute("SELECT class_id FROM exam_classes WHERE exam_id = %s", (exam_id,))
+            class_rows = cur.fetchall()
+            for r in class_rows:
+                cur.execute(
+                    "INSERT INTO exam_classes (exam_id, class_id) VALUES (%s, %s)",
+                    (new_exam_id, r["class_id"]),
+                )
+
+            cur.execute(
+                """
+                SELECT class_subject_id, max_marks, is_active
+                FROM exam_class_subjects
+                WHERE exam_id = %s
+                """,
+                (exam_id,),
+            )
+            ecs_rows = cur.fetchall()
+            for r in ecs_rows:
+                cur.execute(
+                    """
+                    INSERT INTO exam_class_subjects (exam_id, class_subject_id, max_marks, is_active)
+                    VALUES (%s, %s, %s, %s)
+                    """,
+                    (new_exam_id, r["class_subject_id"], r["max_marks"], r["is_active"]),
+                )
+
+            conn.commit()
+            return {
+                "message": "Exam duplicated successfully",
+                "id": new_exam_id,
+                "name": clean_name,
+                "classes_count": len(class_rows),
+                "subjects_count": len(ecs_rows),
+            }
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Failed to duplicate exam %s", exam_id)
+        raise HTTPException(status_code=500, detail="An internal server error occurred.")
+
+
+@router.put("/exam-class-subjects/{ecs_id}")
+def update_exam_class_subject(ecs_id: int, payload: ExamClassSubjectUpdate):
+    """Override max_marks (or reset to null for exam default) and toggle is_active."""
+    if payload.max_marks is not None and payload.max_marks <= 0:
+        raise HTTPException(status_code=400, detail="Max marks must be a positive number.")
+
+    try:
+        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+            cur.execute("SELECT id, max_marks, is_active FROM exam_class_subjects WHERE id = %s", (ecs_id,))
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Exam subject entry not found.")
+
+            new_is_active = row["is_active"] if payload.is_active is None else payload.is_active
+            cur.execute(
+                """
+                UPDATE exam_class_subjects
+                SET max_marks = %s,
+                    is_active = %s
+                WHERE id = %s
+                """,
+                (payload.max_marks, new_is_active, ecs_id),
+            )
+            return {"message": "Exam subject updated successfully", "id": ecs_id}
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Failed to update exam_class_subject %s", ecs_id)
+        raise HTTPException(status_code=500, detail="An internal server error occurred.")
 
 
 @router.delete("/exams/{exam_id}")
@@ -148,112 +541,343 @@ def delete_exam(exam_id: int):
     """Delete an exam by ID."""
     try:
         with db_cursor(database="school_management") as (cur, _):
-            cur.execute("DELETE FROM exams WHERE exam_id = %s", (exam_id,))
+            cur.execute("DELETE FROM exams WHERE id = %s", (exam_id,))
             if cur.rowcount == 0:
-                raise HTTPException(status_code=404, detail="Exam not found")
+                raise HTTPException(status_code=404, detail="Exam not found.")
             return {"message": "Exam deleted successfully"}
     except HTTPException:
         raise
     except Exception:
-        logger.exception("An internal error occurred")
-        raise HTTPException(
-            status_code=500,
-            detail="An internal server error occurred."
-        )
+        logger.exception("Failed to delete exam %s", exam_id)
+        raise HTTPException(status_code=500, detail="An internal server error occurred.")
 
 
 @router.get("/exams/{exam_id}/results")
-def get_exam_results(exam_id: int):
-    """Retrieve all student results for a specific exam."""
+def get_exam_results(
+    exam_id: int,
+    class_subject_id: Optional[int] = None,
+    class_id: Optional[int] = None,
+    student_id: Optional[int] = None,
+):
+    """Retrieve student results for an exam from `results`, filtered by active exam_class_subjects."""
     try:
         with db_cursor(database="school_management", dictionary=True) as (cur, _):
+            conditions = ["r.exam_id = %s", "ecs.is_active = TRUE"]
+            params = [exam_id]
+            if class_subject_id is not None:
+                conditions.append("r.class_subject_id = %s")
+                params.append(class_subject_id)
+            if class_id is not None:
+                conditions.append("c.id = %s")
+                params.append(class_id)
+            if student_id is not None:
+                conditions.append("r.student_id = %s")
+                params.append(student_id)
+
             cur.execute(
-                "SELECT * FROM exam_results WHERE exam_id = %s ORDER BY marks_obtained DESC",
-                (exam_id,),
+                f"""
+                SELECT
+                    r.id,
+                    r.exam_id,
+                    r.student_id,
+                    sd.full_name AS student_name,
+                    spd.admission_no,
+                    spd.section,
+                    r.class_subject_id,
+                    c.id AS class_id,
+                    c.name AS class_name,
+                    c.display_name AS class_display_name,
+                    s.id AS subject_id,
+                    s.name AS subject_name,
+                    s.code AS subject_code,
+                    r.marks_obtained,
+                    r.max_marks,
+                    r.updated_at
+                FROM results r
+                INNER JOIN exam_class_subjects ecs
+                    ON ecs.exam_id = r.exam_id AND ecs.class_subject_id = r.class_subject_id
+                INNER JOIN class_subjects cs ON r.class_subject_id = cs.id
+                INNER JOIN classes c ON cs.class_id = c.id
+                INNER JOIN subjects s ON cs.subject_id = s.id
+                LEFT JOIN student_details sd ON r.student_id = sd.student_id
+                LEFT JOIN student_personal_details spd ON r.student_id = spd.student_id
+                WHERE {' AND '.join(conditions)}
+                ORDER BY c.sort_order ASC, s.name ASC, r.marks_obtained DESC
+                """,
+                tuple(params),
             )
             return cur.fetchall()
     except HTTPException:
         raise
     except Exception:
-        logger.exception("An internal error occurred")
-        raise HTTPException(
-            status_code=500,
-            detail="An internal server error occurred."
-        )
+        logger.exception("Failed to load results for exam %s", exam_id)
+        raise HTTPException(status_code=500, detail="An internal server error occurred.")
 
 
-@router.post("/exams/{exam_id}/results")
-def add_exam_result(exam_id: int, result: ExamResult):
-    """Record an exam result for a student."""
-    try:
-        with db_cursor(database="school_management") as (cur, _):
-            cur.execute(
-                """
-                INSERT INTO exam_results (exam_id, student_id, student_name, marks_obtained, grade)
-                VALUES (%s, %s, %s, %s, %s)
-                """,
-                (exam_id, result.student_id, result.student_name, result.marks_obtained, result.grade),
-            )
-            return {"message": "Exam result added successfully", "result_id": cur.lastrowid}
-    except HTTPException:
-        raise
-    except Exception:
-        logger.exception("An internal error occurred")
-        raise HTTPException(
-            status_code=500,
-            detail="An internal server error occurred."
-        )
-
-
-@router.get("/students/{student_id}/marks")
-def get_student_marks(student_id: int):
-    """Retrieve all examination results for one student."""
-
+@router.get("/exams/{exam_id}/result-sheet")
+def get_exam_result_sheet(exam_id: int, class_id: int, class_subject_id: int):
+    """
+    Return the class's students and their existing marks (if any) for an active
+    (exam_id, class_subject_id) pair, along with the effective max_marks.
+    """
     try:
         with db_cursor(database="school_management", dictionary=True) as (cur, _):
+            cur.execute(
+                """
+                SELECT
+                    e.id AS exam_id,
+                    e.name AS exam_name,
+                    c.id AS class_id,
+                    c.name AS class_name,
+                    c.display_name AS class_display_name,
+                    s.name AS subject_name,
+                    s.code AS subject_code,
+                    COALESCE(ecs.max_marks, e.default_max_marks) AS max_marks,
+                    ecs.is_active
+                FROM exam_class_subjects ecs
+                INNER JOIN exams e ON ecs.exam_id = e.id
+                INNER JOIN class_subjects cs ON ecs.class_subject_id = cs.id
+                INNER JOIN classes c ON cs.class_id = c.id
+                INNER JOIN subjects s ON cs.subject_id = s.id
+                WHERE ecs.exam_id = %s
+                  AND ecs.class_subject_id = %s
+                  AND cs.class_id = %s
+                """,
+                (exam_id, class_subject_id, class_id),
+            )
+            meta = cur.fetchone()
+            if not meta:
+                raise HTTPException(status_code=404, detail="Exam subject not found for this class.")
+            if not meta["is_active"]:
+                raise HTTPException(status_code=400, detail="This subject is inactive for the selected exam.")
 
             cur.execute(
                 """
                 SELECT
-                    er.result_id,
-                    er.exam_id,
-                    er.student_id,
-                    er.student_name,
-                    er.marks_obtained,
-                    er.grade,
-                    e.exam_name,
-                    COALESCE(c.name, e.class_name) AS class_name,
-                    COALESCE(s.name, e.subject) AS subject,
-                    s.code AS subject_code,
-                    e.class_subject_id,
-                    e.exam_date,
-                    e.max_marks
-
-                FROM exam_results er
-
-                INNER JOIN exams e
-                    ON er.exam_id = e.exam_id
-                LEFT JOIN class_subjects cs
-                    ON e.class_subject_id = cs.id
-                LEFT JOIN classes c
-                    ON cs.class_id = c.id
-                LEFT JOIN subjects s
-                    ON cs.subject_id = s.id
-
-                WHERE er.student_id = %s
-
-                ORDER BY e.exam_date DESC, e.exam_name, COALESCE(s.name, e.subject)
+                    sd.student_id,
+                    sd.full_name AS student_name,
+                    spd.admission_no,
+                    spd.section,
+                    r.id AS result_id,
+                    r.marks_obtained,
+                    r.max_marks AS saved_max_marks
+                FROM student_details sd
+                INNER JOIN student_personal_details spd ON sd.student_id = spd.student_id
+                LEFT JOIN results r
+                    ON r.exam_id = %s
+                   AND r.class_subject_id = %s
+                   AND r.student_id = sd.student_id
+                WHERE TRIM(spd.class) = %s
+                ORDER BY sd.full_name ASC, sd.student_id ASC
                 """,
-                (student_id,)
+                (exam_id, class_subject_id, meta["class_name"]),
             )
-
-            return cur.fetchall()
-
+            students = cur.fetchall()
+            return {
+                "exam_id": meta["exam_id"],
+                "exam_name": meta["exam_name"],
+                "class_id": meta["class_id"],
+                "class_name": meta["class_name"],
+                "class_display_name": meta["class_display_name"],
+                "class_subject_id": class_subject_id,
+                "subject_name": meta["subject_name"],
+                "subject_code": meta["subject_code"],
+                "max_marks": meta["max_marks"],
+                "students": students,
+            }
+    except HTTPException:
+        raise
     except Exception:
-        logger.exception(
-            "Unable to retrieve marks for student %s", student_id
-        )
-        raise HTTPException(
-            status_code=500,
-            detail="An internal server error occurred."
-        )
+        logger.exception("Failed to load result sheet for exam %s class_subject %s", exam_id, class_subject_id)
+        raise HTTPException(status_code=500, detail="An internal server error occurred.")
+
+
+@router.post("/exams/{exam_id}/results/batch")
+def upsert_exam_results_batch(exam_id: int, payload: ResultBatchUpsert):
+    """
+    Save/update marks for multiple students for an active exam_class_subject.
+    Copies effective max_marks from exam_class_subjects (or exam default) at entry time.
+    """
+    if not payload.entries:
+        raise HTTPException(status_code=400, detail="No marks provided to save.")
+
+    try:
+        with db_cursor(database="school_management", dictionary=True, autocommit=False) as (cur, conn):
+            cur.execute(
+                """
+                SELECT
+                    ecs.is_active,
+                    COALESCE(ecs.max_marks, e.default_max_marks) AS effective_max_marks
+                FROM exam_class_subjects ecs
+                INNER JOIN exams e ON ecs.exam_id = e.id
+                WHERE ecs.exam_id = %s AND ecs.class_subject_id = %s
+                """,
+                (exam_id, payload.class_subject_id),
+            )
+            ecs_row = cur.fetchone()
+            if not ecs_row:
+                raise HTTPException(status_code=404, detail="Exam subject not found for this exam.")
+            if not ecs_row["is_active"]:
+                raise HTTPException(status_code=400, detail="Cannot enter marks for an inactive exam subject.")
+
+            effective_max = int(ecs_row["effective_max_marks"])
+
+            seen_students = set()
+            for entry in payload.entries:
+                if entry.student_id in seen_students:
+                    raise HTTPException(status_code=400, detail=f"Duplicate student ID {entry.student_id} in batch.")
+                seen_students.add(entry.student_id)
+                if entry.marks_obtained < 0 or entry.marks_obtained > effective_max:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Marks for student {entry.student_id} must be between 0 and {effective_max}.",
+                    )
+
+            cur.execute(
+                """
+                SELECT id, student_id
+                FROM results
+                WHERE exam_id = %s AND class_subject_id = %s
+                """,
+                (exam_id, payload.class_subject_id),
+            )
+            existing_by_student = {r["student_id"]: r["id"] for r in cur.fetchall()}
+
+            for entry in payload.entries:
+                if entry.student_id in existing_by_student:
+                    cur.execute(
+                        """
+                        UPDATE results
+                        SET marks_obtained = %s, max_marks = %s
+                        WHERE id = %s
+                        """,
+                        (entry.marks_obtained, effective_max, existing_by_student[entry.student_id]),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        INSERT INTO results (exam_id, student_id, class_subject_id, marks_obtained, max_marks)
+                        VALUES (%s, %s, %s, %s, %s)
+                        """,
+                        (exam_id, entry.student_id, payload.class_subject_id, entry.marks_obtained, effective_max),
+                    )
+
+            conn.commit()
+            return {
+                "message": "Results saved successfully",
+                "saved_count": len(payload.entries),
+                "max_marks": effective_max,
+            }
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Failed to save batch results for exam %s", exam_id)
+        raise HTTPException(status_code=500, detail="An internal server error occurred.")
+
+
+@router.get("/exams/{exam_id}/students/{student_id}/report")
+def get_student_exam_report(exam_id: int, student_id: int):
+    """Return a student's subject-wise marks, total, and percentage for a given exam."""
+    try:
+        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+            cur.execute("SELECT id, name, term, academic_year, start_date, end_date FROM exams WHERE id = %s", (exam_id,))
+            exam = cur.fetchone()
+            if not exam:
+                raise HTTPException(status_code=404, detail="Exam not found.")
+
+            cur.execute(
+                """
+                SELECT sd.student_id, sd.full_name, spd.admission_no, spd.class AS class_name, spd.section
+                FROM student_details sd
+                LEFT JOIN student_personal_details spd ON sd.student_id = spd.student_id
+                WHERE sd.student_id = %s
+                """,
+                (student_id,),
+            )
+            student = cur.fetchone()
+            if not student:
+                raise HTTPException(status_code=404, detail="Student not found.")
+
+            cur.execute(
+                """
+                SELECT
+                    r.id,
+                    r.class_subject_id,
+                    s.name AS subject_name,
+                    s.code AS subject_code,
+                    r.marks_obtained,
+                    r.max_marks
+                FROM results r
+                INNER JOIN exam_class_subjects ecs
+                    ON ecs.exam_id = r.exam_id AND ecs.class_subject_id = r.class_subject_id
+                INNER JOIN class_subjects cs ON r.class_subject_id = cs.id
+                INNER JOIN subjects s ON cs.subject_id = s.id
+                WHERE r.exam_id = %s
+                  AND r.student_id = %s
+                  AND ecs.is_active = TRUE
+                ORDER BY s.name ASC
+                """,
+                (exam_id, student_id),
+            )
+            subjects = cur.fetchall()
+            total_obtained = sum(int(item["marks_obtained"]) for item in subjects)
+            total_max_marks = sum(int(item["max_marks"]) for item in subjects)
+            percentage = round((total_obtained / total_max_marks) * 100, 2) if total_max_marks > 0 else 0.0
+
+            return {
+                "exam": exam,
+                "student": student,
+                "subjects": subjects,
+                "total_obtained": total_obtained,
+                "total_max_marks": total_max_marks,
+                "percentage": percentage,
+            }
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Failed to build report for exam %s student %s", exam_id, student_id)
+        raise HTTPException(status_code=500, detail="An internal server error occurred.")
+
+
+@router.get("/students/{student_id}/marks")
+def get_student_marks(student_id: int):
+    """Retrieve all examination results for one student from `results`."""
+    try:
+        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+            cur.execute(
+                """
+                SELECT
+                    r.id AS result_id,
+                    r.exam_id,
+                    r.class_subject_id,
+                    r.student_id,
+                    r.marks_obtained,
+                    r.max_marks,
+                    e.name AS exam_name,
+                    e.term,
+                    e.academic_year,
+                    c.name AS class_name,
+                    s.name AS subject,
+                    s.code AS subject_code,
+                    e.start_date AS exam_date
+                FROM results r
+                INNER JOIN exams e
+                    ON r.exam_id = e.id
+                INNER JOIN exam_class_subjects ecs
+                    ON ecs.exam_id = r.exam_id AND ecs.class_subject_id = r.class_subject_id
+                INNER JOIN class_subjects cs
+                    ON r.class_subject_id = cs.id
+                INNER JOIN classes c
+                    ON cs.class_id = c.id
+                INNER JOIN subjects s
+                    ON cs.subject_id = s.id
+                WHERE r.student_id = %s
+                  AND ecs.is_active = TRUE
+                ORDER BY COALESCE(e.start_date, e.created_at) DESC, e.name, s.name
+                """,
+                (student_id,),
+            )
+            return cur.fetchall()
+    except Exception:
+        logger.exception("Unable to retrieve marks for student %s", student_id)
+        raise HTTPException(status_code=500, detail="An internal server error occurred.")

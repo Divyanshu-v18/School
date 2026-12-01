@@ -1,20 +1,47 @@
-from models.safe import SafeFormModel
-from typing import Optional
 from datetime import date
+from typing import List, Optional
+
+from models.safe import SafeFormModel
 
 
-class Exam(SafeFormModel):
-    exam_name: str
-    class_name: Optional[str] = None
-    subject: Optional[str] = None
-    class_subject_id: Optional[int] = None
-    exam_date: date
-    max_marks: int = 100
+class ExamCreate(SafeFormModel):
+    name: str
+    academic_year: Optional[str] = None
+    term: Optional[str] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    default_max_marks: int = 100
+    class_ids: List[int]
 
 
-class ExamResult(SafeFormModel):
-    exam_id: int
+class ExamUpdate(SafeFormModel):
+    name: str
+    academic_year: Optional[str] = None
+    term: Optional[str] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    default_max_marks: int = 100
+    class_ids: Optional[List[int]] = None
+
+
+class ExamClassSubjectUpdate(SafeFormModel):
+    max_marks: Optional[int] = None
+    is_active: Optional[bool] = None
+
+
+class ExamAddClasses(SafeFormModel):
+    class_ids: List[int]
+
+
+class ExamDuplicate(SafeFormModel):
+    name: str
+
+
+class ResultEntryItem(SafeFormModel):
     student_id: int
-    student_name: str
     marks_obtained: int
-    grade: Optional[str] = None
+
+
+class ResultBatchUpsert(SafeFormModel):
+    class_subject_id: int
+    entries: List[ResultEntryItem]
