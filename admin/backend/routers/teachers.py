@@ -14,6 +14,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Teachers"])
 
+ALLOW_DELETE_TEACHER_WITH_SALARY = True   # TRIAL ONLY. Set to False to restore the salary-record protection.
+_TEACHER_STAFF_KEY_TABLES = ("salary_payments", "salary_staff_components", "salary_staff_payment_profiles")
+
 
 def _get_staff_directory_types(cursor) -> dict:
     """Read explicit staff section membership from the shared settings store."""
@@ -479,19 +482,24 @@ def delete_teacher(teacher_id: int):
 
                 # Financial integrity check: Do not delete teacher if salary records exist
                 staff_key = f"teacher_{teacher_id}"
-                cursor.execute("SELECT COUNT(*) AS cnt FROM salary_payments WHERE staff_key = %s", (staff_key,))
-                p_row = cursor.fetchone()
-                has_payments = int(p_row["cnt"] if isinstance(p_row, dict) else p_row[0]) > 0 if p_row else False
+                if ALLOW_DELETE_TEACHER_WITH_SALARY:
+                    for table in _TEACHER_STAFF_KEY_TABLES:
+                        cursor.execute(f"DELETE FROM {table} WHERE staff_key = %s", (staff_key,))
+                    cursor.execute("DELETE FROM teacher_attendance WHERE teacher_id = %s", (teacher_id,))
+                else:
+                    cursor.execute("SELECT COUNT(*) AS cnt FROM salary_payments WHERE staff_key = %s", (staff_key,))
+                    p_row = cursor.fetchone()
+                    has_payments = int(p_row["cnt"] if isinstance(p_row, dict) else p_row[0]) > 0 if p_row else False
 
-                cursor.execute("SELECT COUNT(*) AS cnt FROM salary_staff_components WHERE staff_key = %s", (staff_key,))
-                c_row = cursor.fetchone()
-                has_components = int(c_row["cnt"] if isinstance(c_row, dict) else c_row[0]) > 0 if c_row else False
+                    cursor.execute("SELECT COUNT(*) AS cnt FROM salary_staff_components WHERE staff_key = %s", (staff_key,))
+                    c_row = cursor.fetchone()
+                    has_components = int(c_row["cnt"] if isinstance(c_row, dict) else c_row[0]) > 0 if c_row else False
 
-                if has_payments or has_components:
-                    raise HTTPException(
-                        status_code=409,
-                        detail="Cannot delete teacher with existing salary records or salary structures. Preserving financial history is required.",
-                    )
+                    if has_payments or has_components:
+                        raise HTTPException(
+                            status_code=409,
+                            detail="Cannot delete teacher with existing salary records or salary structures. Preserving financial history is required.",
+                        )
 
                 cursor.execute(
                     "DELETE FROM teacher_details WHERE teacher_id = %s",

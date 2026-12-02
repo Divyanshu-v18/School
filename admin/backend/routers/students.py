@@ -17,6 +17,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Students"])
 
+ALLOW_DELETE_STUDENT_WITH_FEES = True   # TRIAL ONLY. Set to False to restore the fee-record protection.
+_NON_CASCADING_STUDENT_TABLES = ("fee_payments", "fee_fine_waivers", "attendance", "results", "exam_results_legacy", "transport_students")
+
 
 _DUPLICATE_MESSAGES = {
     "uq_admission_no": "This admission number is already used by another student.",
@@ -476,20 +479,24 @@ def delete_student(student_id: int):
                 if not cursor.fetchone():
                     raise HTTPException(status_code=404, detail="Student not found")
 
-                # Financial integrity check: Do not delete student if fee payments or waivers exist
-                cursor.execute("SELECT COUNT(*) AS cnt FROM fee_payments WHERE student_id = %s", (student_id,))
-                p_row = cursor.fetchone()
-                has_payments = int(p_row["cnt"] if isinstance(p_row, dict) else p_row[0]) > 0 if p_row else False
+                if ALLOW_DELETE_STUDENT_WITH_FEES:
+                    for table in _NON_CASCADING_STUDENT_TABLES:
+                        cursor.execute(f"DELETE FROM {table} WHERE student_id = %s", (student_id,))
+                else:
+                    # Financial integrity check: Do not delete student if fee payments or waivers exist
+                    cursor.execute("SELECT COUNT(*) AS cnt FROM fee_payments WHERE student_id = %s", (student_id,))
+                    p_row = cursor.fetchone()
+                    has_payments = int(p_row["cnt"] if isinstance(p_row, dict) else p_row[0]) > 0 if p_row else False
 
-                cursor.execute("SELECT COUNT(*) AS cnt FROM fee_fine_waivers WHERE student_id = %s", (student_id,))
-                w_row = cursor.fetchone()
-                has_waivers = int(w_row["cnt"] if isinstance(w_row, dict) else w_row[0]) > 0 if w_row else False
+                    cursor.execute("SELECT COUNT(*) AS cnt FROM fee_fine_waivers WHERE student_id = %s", (student_id,))
+                    w_row = cursor.fetchone()
+                    has_waivers = int(w_row["cnt"] if isinstance(w_row, dict) else w_row[0]) > 0 if w_row else False
 
-                if has_payments or has_waivers:
-                    raise HTTPException(
-                        status_code=409,
-                        detail="Cannot delete student with existing financial records (fee payments or fine waivers). Archival is required to preserve financial audit history.",
-                    )
+                    if has_payments or has_waivers:
+                        raise HTTPException(
+                            status_code=409,
+                            detail="Cannot delete student with existing financial records (fee payments or fine waivers). Archival is required to preserve financial audit history.",
+                        )
 
                 cursor.execute(
                     "DELETE FROM student_details WHERE student_id = %s",
