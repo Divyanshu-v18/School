@@ -102,8 +102,6 @@ async function loadStudent() {
             apaarNo: student.apaar_no,
             penNo: student.pen_no,
             bpl: student.bpl,
-            className: student.class,
-            section: student.section,
             fatherName: student.father_name,
             fatherAadhar: student.father_aadhar_last_four,
             fatherPhone: student.father_phone,
@@ -118,6 +116,11 @@ async function loadStudent() {
         };
 
         Object.entries(fields).forEach(([id, value]) => setFieldValue(id, value));
+        await window.populateClassSelect(
+            document.getElementById("className"),
+            document.getElementById("section"),
+            { selectedClass: student.class, selectedSection: student.section }
+        );
     } catch (error) {
         console.error("Error loading student:", error);
         alert("Unable to load student details. Check your session and backend connection.");

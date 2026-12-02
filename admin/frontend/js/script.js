@@ -1,4 +1,3 @@
-
 /* ==========================================================================
    COMMON LAYOUT & UTILITY SCRIPTS
    Provides shared configuration, navbar/sidebar interactions, and modals.
@@ -557,4 +556,156 @@ window.showDeleteConfirmationModal = function ({
         childList: true,
         subtree: true
     });
+};
+
+
+/* ==========================================================================
+   CLASS & SECTION LISTS
+   Managed from Settings > Classes & Sections. APPEND THIS BLOCK TO THE END of
+   script.js so every page can fill its class and section dropdowns.
+   ========================================================================== */
+
+(function () {
+    const CACHE_KEY = "abc_class_settings";
+    const CACHE_TTL_MS = 60 * 1000; // one small request per minute at most
+
+    function apiBase() {
+        return (window.API_BASE_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+    }
+
+    // Returns [{ name: "1", sections: ["A", "B"] }, ...] in display order.
+    window.getClassSettings = async function (forceRefresh = false) {
+        if (!forceRefresh) {
+            try {
+                const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) || "null");
+                if (
+                    cached &&
+                    Array.isArray(cached.classes) &&
+                    Date.now() - cached.savedAt < CACHE_TTL_MS
+                ) {
+                    return cached.classes;
+                }
+            } catch (_) {}
+        }
+
+        const response = await window.authenticatedFetch(`${apiBase()}/settings/classes`);
+        if (!response.ok) {
+            throw new Error(`Could not load classes (HTTP ${response.status}).`);
+        }
+
+        const classes = await response.json();
+        try {
+            sessionStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: Date.now(), classes }));
+        } catch (_) {}
+        return classes;
+    };
+
+    window.clearClassSettingsCache = function () {
+        sessionStorage.removeItem(CACHE_KEY);
+    };
+
+    // items: [{ value, label }]
+    function fill(select, placeholder, items, selected) {
+        select.replaceChildren(new Option(placeholder, ""));
+        items.forEach((item) => select.add(new Option(item.label, item.value)));
+
+        // Keep a saved value that is missing from Settings instead of silently dropping it.
+        if (selected && !items.some((item) => item.value === selected)) {
+            select.add(new Option(selected, selected));
+        }
+        select.value = selected || "";
+    }
+
+    /**
+     * Fills a class dropdown, and optionally a section dropdown that follows it.
+     *   await populateClassSelect(classSelect, sectionSelect, {
+     *       selectedClass: "5", selectedSection: "B",      // optional (edit pages)
+     *       placeholder: "All Classes"                      // optional (filters)
+     *   });
+     */
+    window.populateClassSelect = async function (classSelect, sectionSelect = null, options = {}) {
+        if (!classSelect) return;
+
+        const {
+            placeholder = "Select Class",
+            sectionPlaceholder = "Select Section",
+            selectedClass = "",
+            selectedSection = ""
+        } = options;
+
+        let classes = [];
+        try {
+            classes = await window.getClassSettings();
+        } catch (error) {
+            console.error("Class list unavailable:", error);
+        }
+
+        const sectionsFor = (list, className) =>
+            list.find((c) => c.name === className)?.sections || [];
+
+        fill(
+            classSelect,
+            placeholder,
+            classes.map((c) => ({ value: c.name, label: c.display_name || c.name })),
+            selectedClass ? String(selectedClass) : ""
+        );
+
+        if (!sectionSelect) return;
+
+        fill(
+            sectionSelect,
+            sectionPlaceholder,
+            sectionsFor(classes, classSelect.value).map((v) => ({ value: v, label: `Section ${v}` })),
+            selectedSection ? String(selectedSection) : ""
+        );
+
+        if (!classSelect.dataset.sectionsLinked) {
+            classSelect.dataset.sectionsLinked = "1";
+            classSelect.addEventListener("change", async () => {
+                let latest = [];
+                try {
+                    latest = await window.getClassSettings();
+                } catch (_) {}
+                fill(
+                    sectionSelect,
+                    sectionPlaceholder,
+                    sectionsFor(latest, classSelect.value).map((v) => ({ value: v, label: `Section ${v}` })),
+                    ""
+                );
+            });
+        }
+    };
+})();
+
+
+/* Subtitle shown under a class name (Primary, Middle School ...). */
+window.classCategoryLabel = function (cls) {
+    const fixed = {
+        KIDSCARE: "Kids Care",
+        NUR: "Nursery Class",
+        LKG: "Lower Kindergarten",
+        UKG: "Upper Kindergarten"
+    };
+    if (fixed[cls.name]) return fixed[cls.name];
+
+    const match = String(cls.name).match(/^\d+/);
+    if (match) {
+        const grade = Number(match[0]);
+        if (grade <= 5) return "Primary";
+        if (grade <= 8) return "Middle School";
+        return "Secondary";
+    }
+    return cls.display_name || cls.name;
+};
+
+
+/* Display name for a class key (for example "5" -> "Class 5"), from the cached class list. */
+window.getClassLabel = function (key) {
+    const value = String(key || "").trim();
+    try {
+        const cached = JSON.parse(sessionStorage.getItem("abc_class_settings") || "null");
+        const match = cached?.classes?.find((c) => String(c.name).toUpperCase() === value.toUpperCase());
+        if (match) return match.display_name || match.name;
+    } catch (_) {}
+    return /^\d+$/.test(value) ? `Class ${value}` : value === "KIDSCARE" ? "Kids Care" : value || "Class";
 };

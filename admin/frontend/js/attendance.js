@@ -15,7 +15,7 @@
    - POST /attendance and POST /teacher-attendance (only when saving in edit mode)
    ========================================================================== */
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
 
     const $ = (id) => document.getElementById(id);
 
@@ -1959,14 +1959,18 @@ document.addEventListener("DOMContentLoaded", () => {
     ========================================================= */
 
     const linkParams = new URLSearchParams(window.location.search);
-    const hasOption = (select, value) => Boolean(select) && [...select.options].some((option) => option.value === value);
+
+    await window.populateClassSelect(classSelect, sectionSelect, {
+        placeholder: { value: "ALL", label: "All Classes" },
+        sectionPlaceholder: { value: "ALL", label: "All Sections" },
+        selectedClass: linkParams.get("class") || "ALL",
+        selectedSection: linkParams.get("section") || "ALL",
+    });
 
     const linkedDate = linkParams.get("date") || "";
     if (dateInput && /^\d{4}-\d{2}-\d{2}$/.test(linkedDate) && linkedDate <= today()) {
         dateInput.value = linkedDate;
     }
-    if (hasOption(classSelect, linkParams.get("class") || "")) classSelect.value = linkParams.get("class");
-    if (hasOption(sectionSelect, linkParams.get("section") || "")) sectionSelect.value = linkParams.get("section");
     if (searchInput && linkParams.get("q")) searchInput.value = linkParams.get("q");
     if (linkParams.get("edit") === "1") editMode = true;
 

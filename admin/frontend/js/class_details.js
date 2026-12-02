@@ -1,12 +1,22 @@
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
     // Validate the class requested through the URL.
-    const allowedClasses = [
-        "Kids Care", "Nursery", "LKG", "UKG",
-        "Class 1", "Class 2", "Class 3", "Class 4",
-        "Class 5", "Class 6", "Class 7", "Class 8",
-        "Class 9", "Class 10", "Class 11", "Class 12"
-    ];
+    // Class list comes from Settings > Classes & Sections.
+    let classList = [];
+    try {
+        classList = await window.getClassSettings(true);
+    } catch (error) {
+        console.error("Could not load classes:", error);
+    }
+
+    const allowedClasses = classList.map((c) => c.display_name || c.name);
+    const categoryByClass = {};
+    const classValueMap = {};
+    classList.forEach((c) => {
+        const label = c.display_name || c.name;
+        categoryByClass[label] = window.classCategoryLabel(c);
+        classValueMap[label] = c.name;
+    });
 
     const params = new URLSearchParams(window.location.search);
     const requestedClass = params.get("class");
@@ -36,44 +46,6 @@ document.addEventListener("DOMContentLoaded", () => {
         console.warn("Rejected an unknown class parameter.");
         return;
     }
-
-    const categoryByClass = {
-        "Kids Care": "Kids Care",
-        "Nursery": "Nursery Class",
-        "LKG": "Lower Kindergarten",
-        "UKG": "Upper Kindergarten",
-        "Class 1": "Primary",
-        "Class 2": "Primary",
-        "Class 3": "Primary",
-        "Class 4": "Primary",
-        "Class 5": "Primary",
-        "Class 6": "Middle School",
-        "Class 7": "Middle School",
-        "Class 8": "Middle School",
-        "Class 9": "Secondary",
-        "Class 10": "Secondary",
-        "Class 11": "Secondary",
-        "Class 12": "Secondary"
-    };
-
-    const classValueMap = {
-        "Kids Care": "KIDSCARE",
-        "Nursery": "NUR",
-        "LKG": "LKG",
-        "UKG": "UKG",
-        "Class 1": "1",
-        "Class 2": "2",
-        "Class 3": "3",
-        "Class 4": "4",
-        "Class 5": "5",
-        "Class 6": "6",
-        "Class 7": "7",
-        "Class 8": "8",
-        "Class 9": "9",
-        "Class 10": "10",
-        "Class 11": "11",
-        "Class 12": "12"
-    };
 
     if (classTitle) classTitle.textContent = selectedClass;
     if (breadcrumbClass) breadcrumbClass.textContent = selectedClass;

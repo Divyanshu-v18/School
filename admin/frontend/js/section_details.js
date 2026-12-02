@@ -3,23 +3,32 @@
    SECTION DETAILS PAGE
 ======================================== */
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
     const params = new URLSearchParams(window.location.search);
 
     const classValue = params.get("class") || "";
     const section = params.get("section") || "";
-    const classDisplay = params.get("class_display") ||
-        (classValue ? `Class ${classValue}` : "");
 
-    const allowedClasses = new Set([
-        "KIDSCARE", "NUR", "LKG", "UKG",
-        "1", "2", "3", "4", "5", "6",
-        "7", "8", "9", "10", "11", "12"
-    ]);
+    let classList = [];
+    try {
+        classList = await window.getClassSettings(true);
+    } catch (error) {
+        console.error("Could not load classes:", error);
+    }
+
+    const matchedClass = classList.find(
+        (c) =>
+            c.name.toUpperCase() === classValue.trim().toUpperCase() ||
+            (c.display_name || "").toUpperCase() === classValue.trim().toUpperCase()
+    );
+    const resolvedClassName = matchedClass ? matchedClass.name : "";
+    const classDisplay =
+        params.get("class_display") ||
+        (matchedClass ? (matchedClass.display_name || matchedClass.name) : "");
 
     // Validate URL parameters before using them.
     if (
-        !allowedClasses.has(classValue.trim().toUpperCase()) ||
+        !resolvedClassName ||
         !/^[A-Za-z0-9_-]{1,10}$/.test(section)
     ) {
         document.title = "Invalid Section | Section Details";

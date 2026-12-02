@@ -161,6 +161,19 @@
                     </div>
                 </form>
 
+                <div class="settings-card">
+                    <div class="settings-card-header">
+                        <h3>Classes &amp; Sections</h3>
+                        <p>Add the classes your school runs. They appear in every dropdown and filter. Changes here save instantly.</p>
+                    </div>
+                    <div class="class-add">
+                        <input type="text" id="newClassName" maxlength="20" placeholder="Class name (e.g. 1, LKG, 11 Science)">
+                        <input type="text" id="newClassSections" placeholder="Sections, comma separated (e.g. A, B, C)">
+                        <button type="button" class="save-settings-btn" id="addClassBtn">Add Class</button>
+                    </div>
+                    <div id="classList"></div>
+                </div>
+
             </section>
 
         </main>
@@ -174,6 +187,7 @@
     <script src="../js/script.js"></script>
     <script src="../js/settings.js"></script>
 
+    <script src="../js/settings_classes.js"></script>
 </body>
 
 </html>

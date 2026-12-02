@@ -8,12 +8,36 @@ and student_address tables in the school_management database.
 from datetime import date
 from fastapi import APIRouter, HTTPException, Query
 from database import db_cursor
+from mysql.connector import IntegrityError
 from models.student import Student
+from routers.class_settings import validate_class_section
 
 import logging
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Students"])
+
+ALLOW_DELETE_STUDENT_WITH_FEES = True   # TRIAL ONLY. Set to False to restore the fee-record protection.
+_NON_CASCADING_STUDENT_TABLES = ("fee_payments", "fee_fine_waivers", "attendance", "results", "exam_results_legacy", "transport_students")
+
+
+_DUPLICATE_MESSAGES = {
+    "uq_admission_no": "This admission number is already used by another student.",
+    "uq_aadhar_no_last_four": "These student Aadhaar last 4 digits are already used by another student.",
+    "uq_apaar_no": "This APAAR number is already used by another student.",
+    "uq_pen_no": "This PEN number is already used by another student.",
+    "uq_father_aadhar": "These father Aadhaar last 4 digits are already used by another student.",
+    "uq_mother_aadhar": "These mother Aadhaar last 4 digits are already used by another student.",
+}
+
+
+def _duplicate_detail(exc) -> str:
+    """Turn a duplicate-key database error into a message the user can act on."""
+    text = str(exc)
+    for key, message in _DUPLICATE_MESSAGES.items():
+        if key in text:
+            return message
+    return "A value you entered is already used by another student."
 
 
 def _row_exists(cursor, table: str, student_id: int) -> bool:
@@ -25,6 +49,7 @@ def _row_exists(cursor, table: str, student_id: int) -> bool:
 @router.post("/students")
 def add_student(student: Student):
     """Create a new student record with all related detail tables."""
+    validate_class_section(student.class_name, student.section)
     try:
         with db_cursor(database="school_management", autocommit=False) as (cursor, conn):
             try:
@@ -114,6 +139,9 @@ def add_student(student: Student):
                     "student_id": student_id,
                 }
 
+            except IntegrityError as exc:
+                logger.warning("Duplicate value while saving a student: %s", exc)
+                raise HTTPException(status_code=409, detail=_duplicate_detail(exc))
             except Exception:
                 logger.exception("Unexpected error while adding a student")
                 raise HTTPException(
@@ -245,6 +273,7 @@ def get_student_details(student_id: int = Query(...)):
 @router.put("/students/{student_id}")
 def update_student(student_id: int, student: Student):
     """Update all fields for an existing student record."""
+    validate_class_section(student.class_name, student.section)
     try:
         with db_cursor(database="school_management", autocommit=False) as (cursor, conn):
             try:
@@ -417,6 +446,9 @@ def update_student(student_id: int, student: Student):
 
             except HTTPException:
                 raise
+            except IntegrityError as exc:
+                logger.warning("Duplicate value while saving a student: %s", exc)
+                raise HTTPException(status_code=409, detail=_duplicate_detail(exc))
             except Exception:
                 logger.exception("Unexpected error while updating student %s", student_id)
                 raise HTTPException(
@@ -447,20 +479,24 @@ def delete_student(student_id: int):
                 if not cursor.fetchone():
                     raise HTTPException(status_code=404, detail="Student not found")
 
-                # Financial integrity check: Do not delete student if fee payments or waivers exist
-                cursor.execute("SELECT COUNT(*) AS cnt FROM fee_payments WHERE student_id = %s", (student_id,))
-                p_row = cursor.fetchone()
-                has_payments = int(p_row["cnt"] if isinstance(p_row, dict) else p_row[0]) > 0 if p_row else False
+                if ALLOW_DELETE_STUDENT_WITH_FEES:
+                    for table in _NON_CASCADING_STUDENT_TABLES:
+                        cursor.execute(f"DELETE FROM {table} WHERE student_id = %s", (student_id,))
+                else:
+                    # Financial integrity check: Do not delete student if fee payments or waivers exist
+                    cursor.execute("SELECT COUNT(*) AS cnt FROM fee_payments WHERE student_id = %s", (student_id,))
+                    p_row = cursor.fetchone()
+                    has_payments = int(p_row["cnt"] if isinstance(p_row, dict) else p_row[0]) > 0 if p_row else False
 
-                cursor.execute("SELECT COUNT(*) AS cnt FROM fee_fine_waivers WHERE student_id = %s", (student_id,))
-                w_row = cursor.fetchone()
-                has_waivers = int(w_row["cnt"] if isinstance(w_row, dict) else w_row[0]) > 0 if w_row else False
+                    cursor.execute("SELECT COUNT(*) AS cnt FROM fee_fine_waivers WHERE student_id = %s", (student_id,))
+                    w_row = cursor.fetchone()
+                    has_waivers = int(w_row["cnt"] if isinstance(w_row, dict) else w_row[0]) > 0 if w_row else False
 
-                if has_payments or has_waivers:
-                    raise HTTPException(
-                        status_code=409,
-                        detail="Cannot delete student with existing financial records (fee payments or fine waivers). Archival is required to preserve financial audit history.",
-                    )
+                    if has_payments or has_waivers:
+                        raise HTTPException(
+                            status_code=409,
+                            detail="Cannot delete student with existing financial records (fee payments or fine waivers). Archival is required to preserve financial audit history.",
+                        )
 
                 cursor.execute(
                     "DELETE FROM student_details WHERE student_id = %s",

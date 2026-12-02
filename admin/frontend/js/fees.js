@@ -15,7 +15,16 @@
     const headsTab = document.getElementById("tabHeads");
     const feeHeadDialog = document.getElementById("feeHeadDialog");
     const FREQUENCIES = { monthly: ["Monthly", 12], quarterly: ["Quarterly", 4], half_yearly: ["Half-yearly", 2], yearly: ["Yearly", 1], one_time: ["One-time", 1] };
-    const CLASSES = [["KIDSCARE", "Kids Care"], ["NUR", "NUR"], ["LKG", "LKG"], ["UKG", "UKG"], ...Array.from({ length: 12 }, (_, index) => [String(index + 1), `Class ${index + 1}`])];
+        let CLASSES = [];
+
+    async function loadClasses() {
+        try {
+            const list = await window.getClassSettings(true);
+            CLASSES = list.map(c => [String(c.name).toUpperCase(), c.display_name || c.name]);
+        } catch (error) {
+            console.error("Unable to load classes:", error);
+        }
+    }
     let feeHeads = [];
     let feeStructures = [];
     const money = value => `₹${Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -254,10 +263,12 @@
         if (!items.length) return;
         try { await feeRequest("/fees/structures/bulk", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ academic_year: yearSelect.value, items }) }); await showStructure(); alert("Fee structure saved."); } catch (error) { alert(error.message); }
     });
-    const initialTab = new URLSearchParams(window.location.search).get("tab");
-    if (["students", "payments", "structure", "heads"].includes(initialTab)) {
-        activateTab(initialTab);
-    } else {
-        loadOverview();
-    }
+        const initialTab = new URLSearchParams(window.location.search).get("tab");
+    loadClasses().then(() => {
+        if (["students", "payments", "structure", "heads"].includes(initialTab)) {
+            activateTab(initialTab);
+        } else {
+            loadOverview();
+        }
+    });
 })();

@@ -121,3 +121,9 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 });
+
+
+/* Class dropdown comes from Settings > Classes & Sections */
+document.addEventListener("DOMContentLoaded", () => {
+    window.populateClassSelect(document.getElementById("asgClass"));
+});

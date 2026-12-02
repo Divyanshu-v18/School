@@ -108,3 +108,113 @@
         grid-template-columns: 1fr;
     }
 }
+
+
+/* ========================================
+   CLASSES & SECTIONS CARD
+   (append to css/settings.css)
+======================================== */
+
+.class-add {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 20px;
+}
+
+.class-add input {
+    height: 42px;
+    padding: 0 14px;
+    border: 1px solid #d8d8d8;
+    border-radius: 7px;
+    font-size: 14px;
+    background: #fafaf8;
+    color: var(--text-dark);
+    outline: none;
+}
+
+.class-add input:focus {
+    border-color: var(--olive);
+    background: #fff;
+}
+
+.class-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    padding: 12px 0;
+    border-top: 1px solid #f0f0f0;
+}
+
+.class-name {
+    min-width: 110px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-dark);
+}
+
+.class-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex: 1;
+    min-width: 120px;
+}
+
+.class-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px 4px 12px;
+    border-radius: 999px;
+    background: var(--surface-tint);
+    border: 1px solid var(--border-card);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.chip-remove {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 16px;
+    line-height: 1;
+    padding: 0 4px;
+}
+
+.chip-remove:hover {
+    color: var(--danger);
+}
+
+.class-action-btn {
+    height: 34px;
+    padding: 0 14px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: #fff;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-dark);
+}
+
+.class-action-btn:hover {
+    background: var(--surface-hover);
+}
+
+.class-action-btn.danger {
+    color: var(--danger);
+}
+
+.class-empty {
+    color: var(--text-muted);
+    font-size: 14px;
+    padding: 8px 0;
+}
+
+@media (max-width: 768px) {
+    .class-add {
+        grid-template-columns: 1fr;
+    }
+}
