@@ -1,5 +1,5 @@
--- Apply once to school_management before creating teacher/staff accounts.
-USE school_management;
+-- Apply once to shivaji_school before creating teacher/staff accounts.
+USE shivaji_school;
 CREATE TABLE IF NOT EXISTS app_users (
  user_id INT NOT NULL AUTO_INCREMENT, username VARCHAR(255) NOT NULL, password_hash VARCHAR(255) NOT NULL,
  role ENUM('admin','teacher','staff') NOT NULL, display_name VARCHAR(100) NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE,

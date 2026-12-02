@@ -16,7 +16,7 @@ router = APIRouter(tags=["Settings"])
 def get_settings():
     """Retrieve all school settings as key-value pairs."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute("SELECT setting_key, setting_value FROM school_settings")
             rows = cur.fetchall()
             return {r["setting_key"]: r["setting_value"] for r in rows}
@@ -46,7 +46,7 @@ def save_settings(settings: dict):
 
     # Errors occurring after validation are handled as server errors.
     try:
-        with db_cursor(database="school_management") as (cur, _):
+        with db_cursor(database="shivaji_school") as (cur, _):
             for k, v in cleaned_settings.items():
                 cur.execute(
                     """

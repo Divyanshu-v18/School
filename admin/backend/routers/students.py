@@ -2,7 +2,7 @@
 Student management router.
 Handles listing, adding, viewing, updating, and deleting student records
 across the student_details, student_personal_details, student_parent_details,
-and student_address tables in the school_management database.
+and student_address tables in the shivaji_school database.
 """
 
 from datetime import date
@@ -51,7 +51,7 @@ def add_student(student: Student):
     """Create a new student record with all related detail tables."""
     validate_class_section(student.class_name, student.section)
     try:
-        with db_cursor(database="school_management", autocommit=False) as (cursor, conn):
+        with db_cursor(database="shivaji_school", autocommit=False) as (cursor, conn):
             try:
                 cursor.execute(
                     """
@@ -163,7 +163,7 @@ def add_student(student: Student):
 def get_students():
     """Return a summarized list of all students (id, name, class, section)."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cursor, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cursor, _):
             try:
                 cursor.execute(
                     """
@@ -200,7 +200,7 @@ def get_students():
 def get_student_details(student_id: int = Query(...)):
     """Return full details for a single student by ID."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cursor, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cursor, _):
             try:
                 cursor.execute(
                     """
@@ -275,7 +275,7 @@ def update_student(student_id: int, student: Student):
     """Update all fields for an existing student record."""
     validate_class_section(student.class_name, student.section)
     try:
-        with db_cursor(database="school_management", autocommit=False) as (cursor, conn):
+        with db_cursor(database="shivaji_school", autocommit=False) as (cursor, conn):
             try:
                 cursor.execute(
                     "SELECT student_id FROM student_details WHERE student_id = %s",
@@ -470,7 +470,7 @@ def update_student(student_id: int, student: Student):
 def delete_student(student_id: int):
     """Permanently delete a student record by ID."""
     try:
-        with db_cursor(database="school_management", autocommit=False) as (cursor, conn):
+        with db_cursor(database="shivaji_school", autocommit=False) as (cursor, conn):
             try:
                 cursor.execute(
                     "SELECT student_id FROM student_details WHERE student_id = %s",

@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/settings/classes", tags=["Settings"])
 
-DB = "school_management"
+DB = "shivaji_school"
 
 # (table, class column, section column or None). A class or section that appears
 # in any of these cannot be deleted. Add a line when you build a new feature

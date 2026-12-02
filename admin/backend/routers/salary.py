@@ -115,7 +115,7 @@ def _ensure_ready(cursor) -> None:
     if found != set(_REQUIRED_TABLES) or not has_columns:
         raise HTTPException(
             status_code=503,
-            detail="Salary tables are not set up yet. Run Database/salary_v3_tables.sql on the school_management database.",
+            detail="Salary tables are not set up yet. Run Database/salary_v3_tables.sql on the shivaji_school database.",
         )
     _TABLES_READY = True
 

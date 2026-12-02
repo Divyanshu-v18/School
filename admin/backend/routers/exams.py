@@ -90,7 +90,7 @@ def _populate_exam_class_subjects(cur, exam_id: int, class_ids: List[int]) -> in
 def get_exams(class_id: Optional[int] = None, search: Optional[str] = None):
     """Retrieve all exams with participating classes and subject counts."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             conditions = []
             params = []
 
@@ -173,7 +173,7 @@ def get_exams(class_id: Optional[int] = None, search: Optional[str] = None):
 def get_exam_detail(exam_id: int):
     """Retrieve a single exam with its participating classes and exam_class_subjects."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute("SELECT * FROM exams WHERE id = %s", (exam_id,))
             exam = cur.fetchone()
             if not exam:
@@ -233,7 +233,7 @@ def get_exam_class_subjects(
 ):
     """List exam_class_subjects for an exam, optionally filtered by class_id."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute("SELECT id FROM exams WHERE id = %s", (exam_id,))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Exam not found.")
@@ -292,7 +292,7 @@ def create_exam(payload: ExamCreate):
     term = payload.term.strip() if payload.term and payload.term.strip() else None
 
     try:
-        with db_cursor(database="school_management", dictionary=True, autocommit=False) as (cur, conn):
+        with db_cursor(database="shivaji_school", dictionary=True, autocommit=False) as (cur, conn):
             class_ids = _validate_class_ids(cur, payload.class_ids)
 
             cur.execute(
@@ -339,7 +339,7 @@ def update_exam(exam_id: int, payload: ExamUpdate):
     term = payload.term.strip() if payload.term and payload.term.strip() else None
 
     try:
-        with db_cursor(database="school_management", dictionary=True, autocommit=False) as (cur, conn):
+        with db_cursor(database="shivaji_school", dictionary=True, autocommit=False) as (cur, conn):
             cur.execute("SELECT id FROM exams WHERE id = %s", (exam_id,))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Exam not found.")
@@ -404,7 +404,7 @@ def update_exam(exam_id: int, payload: ExamUpdate):
 def add_exam_classes(exam_id: int, payload: ExamAddClasses):
     """Add new classes to an existing exam and auto-generate their exam_class_subjects."""
     try:
-        with db_cursor(database="school_management", dictionary=True, autocommit=False) as (cur, conn):
+        with db_cursor(database="shivaji_school", dictionary=True, autocommit=False) as (cur, conn):
             cur.execute("SELECT id FROM exams WHERE id = %s", (exam_id,))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Exam not found.")
@@ -442,7 +442,7 @@ def duplicate_exam(exam_id: int, payload: ExamDuplicate):
         raise HTTPException(status_code=400, detail="New exam name is required.")
 
     try:
-        with db_cursor(database="school_management", dictionary=True, autocommit=False) as (cur, conn):
+        with db_cursor(database="shivaji_school", dictionary=True, autocommit=False) as (cur, conn):
             cur.execute("SELECT * FROM exams WHERE id = %s", (exam_id,))
             src = cur.fetchone()
             if not src:
@@ -512,7 +512,7 @@ def update_exam_class_subject(ecs_id: int, payload: ExamClassSubjectUpdate):
         raise HTTPException(status_code=400, detail="Max marks must be a positive number.")
 
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute("SELECT id, max_marks, is_active FROM exam_class_subjects WHERE id = %s", (ecs_id,))
             row = cur.fetchone()
             if not row:
@@ -540,7 +540,7 @@ def update_exam_class_subject(ecs_id: int, payload: ExamClassSubjectUpdate):
 def delete_exam(exam_id: int):
     """Delete an exam by ID."""
     try:
-        with db_cursor(database="school_management") as (cur, _):
+        with db_cursor(database="shivaji_school") as (cur, _):
             cur.execute("DELETE FROM exams WHERE id = %s", (exam_id,))
             if cur.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Exam not found.")
@@ -561,7 +561,7 @@ def get_exam_results(
 ):
     """Retrieve student results for an exam from `results`, filtered by active exam_class_subjects."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             conditions = ["r.exam_id = %s", "ecs.is_active = TRUE"]
             params = [exam_id]
             if class_subject_id is not None:
@@ -621,7 +621,7 @@ def get_exam_result_sheet(exam_id: int, class_id: int, class_subject_id: int):
     (exam_id, class_subject_id) pair, along with the effective max_marks.
     """
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute(
                 """
                 SELECT
@@ -702,7 +702,7 @@ def upsert_exam_results_batch(exam_id: int, payload: ResultBatchUpsert):
         raise HTTPException(status_code=400, detail="No marks provided to save.")
 
     try:
-        with db_cursor(database="school_management", dictionary=True, autocommit=False) as (cur, conn):
+        with db_cursor(database="shivaji_school", dictionary=True, autocommit=False) as (cur, conn):
             cur.execute(
                 """
                 SELECT
@@ -779,7 +779,7 @@ def upsert_exam_results_batch(exam_id: int, payload: ResultBatchUpsert):
 def get_student_exam_report(exam_id: int, student_id: int):
     """Return a student's subject-wise marks, total, and percentage for a given exam."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute("SELECT id, name, term, academic_year, start_date, end_date FROM exams WHERE id = %s", (exam_id,))
             exam = cur.fetchone()
             if not exam:
@@ -843,7 +843,7 @@ def get_student_exam_report(exam_id: int, student_id: int):
 def get_student_marks(student_id: int):
     """Retrieve all examination results for one student from `results`."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute(
                 """
                 SELECT
