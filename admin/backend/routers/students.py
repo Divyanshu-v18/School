@@ -8,12 +8,33 @@ and student_address tables in the school_management database.
 from datetime import date
 from fastapi import APIRouter, HTTPException, Query
 from database import db_cursor
+from mysql.connector import IntegrityError
 from models.student import Student
+from routers.class_settings import validate_class_section
 
 import logging
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Students"])
+
+
+_DUPLICATE_MESSAGES = {
+    "uq_admission_no": "This admission number is already used by another student.",
+    "uq_aadhar_no_last_four": "These student Aadhaar last 4 digits are already used by another student.",
+    "uq_apaar_no": "This APAAR number is already used by another student.",
+    "uq_pen_no": "This PEN number is already used by another student.",
+    "uq_father_aadhar": "These father Aadhaar last 4 digits are already used by another student.",
+    "uq_mother_aadhar": "These mother Aadhaar last 4 digits are already used by another student.",
+}
+
+
+def _duplicate_detail(exc) -> str:
+    """Turn a duplicate-key database error into a message the user can act on."""
+    text = str(exc)
+    for key, message in _DUPLICATE_MESSAGES.items():
+        if key in text:
+            return message
+    return "A value you entered is already used by another student."
 
 
 def _row_exists(cursor, table: str, student_id: int) -> bool:
@@ -25,6 +46,7 @@ def _row_exists(cursor, table: str, student_id: int) -> bool:
 @router.post("/students")
 def add_student(student: Student):
     """Create a new student record with all related detail tables."""
+    validate_class_section(student.class_name, student.section)
     try:
         with db_cursor(database="school_management", autocommit=False) as (cursor, conn):
             try:
@@ -114,6 +136,9 @@ def add_student(student: Student):
                     "student_id": student_id,
                 }
 
+            except IntegrityError as exc:
+                logger.warning("Duplicate value while saving a student: %s", exc)
+                raise HTTPException(status_code=409, detail=_duplicate_detail(exc))
             except Exception:
                 logger.exception("Unexpected error while adding a student")
                 raise HTTPException(
@@ -245,6 +270,7 @@ def get_student_details(student_id: int = Query(...)):
 @router.put("/students/{student_id}")
 def update_student(student_id: int, student: Student):
     """Update all fields for an existing student record."""
+    validate_class_section(student.class_name, student.section)
     try:
         with db_cursor(database="school_management", autocommit=False) as (cursor, conn):
             try:
@@ -417,6 +443,9 @@ def update_student(student_id: int, student: Student):
 
             except HTTPException:
                 raise
+            except IntegrityError as exc:
+                logger.warning("Duplicate value while saving a student: %s", exc)
+                raise HTTPException(status_code=409, detail=_duplicate_detail(exc))
             except Exception:
                 logger.exception("Unexpected error while updating student %s", student_id)
                 raise HTTPException(

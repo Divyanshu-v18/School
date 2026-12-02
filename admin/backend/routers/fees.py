@@ -368,8 +368,9 @@ def get_class_payment_records(
     try:
         academic_year = _valid_year(academic_year)
         start_year = int(academic_year[:4])
-        classes = [("KIDSCARE", "Kids Care"), ("NUR", "NUR"), ("LKG", "LKG"), ("UKG", "UKG"),
-                   *[(str(number), f"Class {number}") for number in range(1, 13)]]
+        with db_cursor(dictionary=True) as (cursor, _):
+            cursor.execute("SELECT name, display_name FROM classes ORDER BY sort_order, id")
+            classes = [(row["name"].upper(), row["display_name"]) for row in cursor.fetchall()]
 
         with db_cursor(dictionary=True) as (cursor, _):
             cursor.execute("""SELECT student_id, UPPER(TRIM(REPLACE(`class`, 'Class ', ''))) AS class_key
@@ -427,7 +428,6 @@ def get_class_payment_records(
 # waived for the month, or for the student for the whole year (table ``fee_fine_waivers``).
 # ---------------------------------------------------------------------------
 YEARLY_MULTIPLIERS = {"monthly": 12, "quarterly": 4, "half_yearly": 2, "yearly": 1, "one_time": 1}
-CLASS_KEYS = {"KIDSCARE", "NUR", "LKG", "UKG", *[str(number) for number in range(1, 13)]}
 _FEE_PERIOD_READY = False
 _WAIVER_TABLE_READY = False
 
@@ -773,11 +773,12 @@ def get_class_student_fees(
     try:
         academic_year = _valid_year(academic_year)
         class_key = class_key.strip().upper()
-        if class_key not in CLASS_KEYS:
-            raise HTTPException(status_code=400, detail="Unknown class.")
         start_year = int(academic_year[:4])
 
         with db_cursor(dictionary=True) as (cursor, _):
+            cursor.execute("SELECT 1 AS found FROM classes WHERE UPPER(name) = %s", (class_key,))
+            if cursor.fetchone() is None:
+                raise HTTPException(status_code=400, detail="Unknown class.")
             cursor.execute("SELECT student_id, `class` AS class_key FROM student_personal_details WHERE `class` = %s", (class_key,))
             students = cursor.fetchall()
             items_by_class = {class_key: _class_fee_items(cursor, academic_year, class_key)}

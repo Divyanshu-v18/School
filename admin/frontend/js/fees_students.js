@@ -2,8 +2,9 @@
    "View More" opens the student's payment page, where payments can be recorded or changed. */
 (() => {
     "use strict";
-    const CLASS_ORDER = ["KIDSCARE", "NUR", "LKG", "UKG", ...Array.from({ length: 12 }, (_, index) => String(index + 1))];
-    const classLabel = key => /^\d+$/.test(key) ? `Class ${key}` : key === "KIDSCARE" ? "Kids Care" : key || "—";
+    let CLASS_ORDER = [];
+    const CLASS_LABELS = {};
+    const classLabel = key => CLASS_LABELS[key] || (/^\d+$/.test(key) ? `Class ${key}` : key || "—");
     const normalize = value => String(value || "").trim().replace(/^class\s+/i, "").toUpperCase();
     const money = value => `₹${Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
@@ -32,12 +33,22 @@
         ["pending", "Sort: Highest pending"], ["paid", "Sort: Highest paid"]]);
     const clearButton = document.createElement("button");
     clearButton.type = "button"; clearButton.className = "cancel-dialog"; clearButton.textContent = "Clear filters"; clearButton.hidden = true;
+    
     count.before(sectionFilter, statusFilter, sortSelect, clearButton);
 
-    CLASS_ORDER.forEach(key => {
-        const option = document.createElement("option");
-        option.value = key; option.textContent = classLabel(key); classFilter.appendChild(option);
-    });
+        const classesReady = (async () => {
+        try {
+            const list = await window.getClassSettings(true);
+            CLASS_ORDER = list.map(c => String(c.name).toUpperCase());
+            list.forEach(c => { CLASS_LABELS[String(c.name).toUpperCase()] = c.display_name || c.name; });
+        } catch (error) {
+            console.error("Unable to load classes:", error);
+        }
+        CLASS_ORDER.forEach(key => {
+            const option = document.createElement("option");
+            option.value = key; option.textContent = classLabel(key); classFilter.appendChild(option);
+        });
+    })();
 
     /* ---------- helpers ---------- */
     // paid = nothing left to pay, partial = some paid, unpaid = nothing paid, none = no fee set for the class
@@ -118,6 +129,7 @@
     }
 
     async function load(academicYear) {
+        await classesReady;
         year = academicYear || year;
         const token = ++loadToken;
         errorBox.hidden = true;

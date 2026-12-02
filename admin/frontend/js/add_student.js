@@ -144,3 +144,12 @@ if (studentForm) {
 } else {
     console.error("Student form was not found on this page.");
 }
+
+
+/* Fill Class and Section dropdowns from Settings > Classes & Sections */
+document.addEventListener("DOMContentLoaded", () => {
+    window.populateClassSelect(
+        document.getElementById("class"),
+        document.getElementById("section")
+    );
+});

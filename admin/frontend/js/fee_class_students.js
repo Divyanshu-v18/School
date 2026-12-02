@@ -11,7 +11,7 @@
     const fromProfile = params.get("from") === "profile";   // opened from a student's profile (Fees tab)
     const profileReturnUrl = params.get("return_url");
 
-    const classLabel = key => /^\d+$/.test(key) ? `Class ${key}` : key === "KIDSCARE" ? "Kids Care" : key || "Class";
+    const classLabel = key => window.getClassLabel(key);
     const normalize = value => String(value || "").trim().replace(/^class\s+/i, "").toUpperCase();
     const money = value => `₹${Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
     const formatDate = iso => new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });

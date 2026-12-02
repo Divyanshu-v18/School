@@ -5,7 +5,7 @@
    Requires api.js with authenticatedFetch().
    ========================================================================== */
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
     const $ = (id) => document.getElementById(id);
 
     const classSelect = $("ttClass");
@@ -232,6 +232,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     window.deleteSlot = deleteSlot;
+
+    await window.populateClassSelect(classSelect, sectionSelect, {
+        selectedClass: "10",
+        selectedSection: "A",
+    });
+    await window.populateClassSelect($("slotClass"), $("slotSection"), {
+        selectedClass: classSelect?.value || "10",
+        selectedSection: sectionSelect?.value || "A",
+    });
 
     refreshBtn?.addEventListener("click", loadTimetable);
     classSelect?.addEventListener("change", loadTimetable);
