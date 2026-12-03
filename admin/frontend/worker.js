@@ -29,8 +29,7 @@ export default {
 
         const headers = new Headers(request.headers);
 
-        // Preserve the frontend origin for backend origin/CSRF checks.
-        headers.set("Origin", url.origin);
+        // Forward the browser's Origin unchanged for backend CSRF checks.
 
         const backendRequest = new Request(backendUrl, {
             method: request.method,
@@ -38,6 +37,7 @@ export default {
             body: ["GET", "HEAD"].includes(request.method)
                 ? undefined
                 : request.body,
+            duplex: "half",
             redirect: "manual"
         });
 

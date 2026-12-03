@@ -319,6 +319,7 @@ def get_fee_overview(
                     status_counts[row["status"]] = int(row["count"] or 0)
 
         today = _today()
+        total_outstanding = 0.0
         total_billed = 0.0
         for row in students:
             class_key = row["class_key"]
@@ -329,10 +330,11 @@ def get_fee_overview(
                 records.get(row["student_id"], {}), waivers.get(row["student_id"]), today
             )
             total_billed += position["total"]
+            total_outstanding += position["pending"]
 
         total_billed = round(total_billed, 2)
         total_collected = round(float(totals.get("collected") or 0), 2)
-        total_outstanding = round(max(total_billed - total_collected, 0.0), 2)
+        total_outstanding = round(total_outstanding, 2)
 
         months = [(4, "Apr"), (5, "May"), (6, "Jun"), (7, "Jul"), (8, "Aug"), (9, "Sep"),
                   (10, "Oct"), (11, "Nov"), (12, "Dec"), (1, "Jan"), (2, "Feb"), (3, "Mar")]
@@ -433,7 +435,7 @@ _WAIVER_TABLE_READY = False
 
 
 def _ensure_fee_period_column(cursor) -> None:
-    """Add fee_payments.fee_period once, if the table does not have it yet."""
+    """Check that the installed schema supports payment periods."""
     global _FEE_PERIOD_READY
     if _FEE_PERIOD_READY:
         return
@@ -442,16 +444,12 @@ def _ensure_fee_period_column(cursor) -> None:
            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fee_payments' AND COLUMN_NAME = 'fee_period'"""
     )
     if not int((cursor.fetchone() or {}).get("n") or 0):
-        cursor.execute("ALTER TABLE fee_payments ADD COLUMN fee_period VARCHAR(20) NULL AFTER fee_type")
+        raise HTTPException(503, "Fee period schema is unavailable. Contact the administrator.")
     _FEE_PERIOD_READY = True
 
 
 def _ensure_waiver_table(cursor) -> None:
-    """Make sure the late-fine waiver table exists.
-
-    It is only created when it is missing. (Running CREATE TABLE IF NOT EXISTS every time would
-    fail for a database user that has no CREATE permission, even when the table is already there.)
-    """
+    """Check that the installed schema supports fine waivers."""
     global _WAIVER_TABLE_READY
     if _WAIVER_TABLE_READY:
         return
@@ -460,19 +458,7 @@ def _ensure_waiver_table(cursor) -> None:
            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fee_fine_waivers'"""
     )
     if not int((cursor.fetchone() or {}).get("n") or 0):
-        cursor.execute(
-            """CREATE TABLE fee_fine_waivers (
-                 waiver_id INT NOT NULL AUTO_INCREMENT,
-                 student_id INT NOT NULL,
-                 academic_year VARCHAR(20) NOT NULL,
-                 fee_type VARCHAR(50) NOT NULL,
-                 fee_period VARCHAR(20) NOT NULL DEFAULT 'ALL',
-                 reason VARCHAR(255) NULL,
-                 created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
-                 PRIMARY KEY (waiver_id),
-                 UNIQUE KEY uq_fine_waiver (student_id, academic_year, fee_type, fee_period)
-               ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"""
-        )
+        raise HTTPException(503, "Fee waiver schema is unavailable. Contact the administrator.")
     _WAIVER_TABLE_READY = True
 
 
@@ -736,16 +722,15 @@ def _student_position(items: list[dict], academic_year: str, start_year: int,
         | {(row["fee_type"].lower(), f"ALL:{academic_year}") for row in other}
     )
     unmatched_paid = sum(round(rec["amount"], 2) for key, rec in records.items() if key not in matched_keys and rec.get("amount"))
-    unmatched_trans = sum(1 for key, rec in records.items() if key not in matched_keys and rec.get("amount", 0) > 0)
 
     paid = sum(row["paid_amount"] for row in rows) + unmatched_paid
-    overdue = sum(max(row["total_due"] - row["paid_amount"], 0) for row in rows
+    overdue = sum(row["remaining_balance"] for row in rows
                   if row["due_date"] and date.fromisoformat(row["due_date"]) < today)
     discrepancy = sum(row.get("discrepancy", 0.0) for row in rows) + unmatched_paid
-    transactions = sum(1 for row in rows if row["paid_amount"] > 0) + unmatched_trans
+    transactions = sum(len(rec["transactions"]) for rec in records.values())
 
     return {"schedule": monthly, "other_fees": other, "base": round(base, 2), "fine": round(fine, 2),
-            "total": round(total, 2), "paid": round(paid, 2), "pending": round(max(total - paid, 0), 2),
+            "total": round(total, 2), "paid": round(paid, 2), "pending": round(sum(row["remaining_balance"] for row in rows), 2),
             "overdue": round(overdue, 2), "transactions": transactions,
             "discrepancy": round(discrepancy, 2)}
 
@@ -965,6 +950,9 @@ def _set_waiver(cursor, student_id: int, academic_year: str, fee_type: str, peri
 @router.put("/fees/student-payments")
 def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
     """Admin records a fee payment transaction (full or partial) or reverses an installment."""
+    user = getattr(request.state, "user", {}) if request else {}
+    if user.get("role") == "staff" and (data.status == "Pending" or data.waive_fine is not None):
+        raise HTTPException(403, "Only administrators can reverse payments or change fine waivers.")
     academic_year = _valid_year(data.academic_year)
     start_year = int(academic_year[:4])
     period_key = f"ALL:{academic_year}" if data.period == "ALL" else data.period
@@ -980,6 +968,9 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
 
     try:
         with db_cursor(dictionary=True, autocommit=False) as (cursor, connection):
+            cursor.execute("SELECT student_id FROM student_details WHERE student_id = %s FOR UPDATE", (data.student_id,))
+            if not cursor.fetchone():
+                raise HTTPException(404, "Student not found.")
             _ensure_fee_period_column(cursor)
             class_key = _student_class(cursor, data.student_id)
 
@@ -990,6 +981,25 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
             is_monthly = item["frequency"] == "monthly"
             if is_monthly == (data.period == "ALL"):
                 raise HTTPException(status_code=400, detail="The period does not match this fee's frequency.")
+
+            # Duplicate prevention 1: Idempotency key
+            if data.idempotency_key and data.status != "Pending":
+                clean_idemp = data.idempotency_key.strip()
+                cursor.execute(
+                    """SELECT payment_id, amount_paid, payment_date, status, remarks FROM fee_payments
+                       WHERE student_id = %s AND fee_type = %s AND fee_period = %s
+                         AND LOCATE(%s, remarks) > 0 LIMIT 1""",
+                    (data.student_id, item["name"], period_key, f"[idemp:{clean_idemp}]"),
+                )
+                idemp_match = cursor.fetchone()
+                if idemp_match:
+                    connection.commit()
+                    return {
+                        "message": "Payment already recorded (idempotent request).",
+                        "payment_id": idemp_match["payment_id"],
+                        "amount_paid": float(idemp_match["amount_paid"]),
+                        "status": idemp_match["status"],
+                    }
 
             # Query existing active payments for this student and installment
             cursor.execute(
@@ -1024,7 +1034,13 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
             else:
                 due = round(item["amount"] * YEARLY_MULTIPLIERS.get(item["frequency"], 1), 2)
 
-            remaining_due = round(max(due - previously_paid, 0.0), 2)
+            advance_applied = 0.0
+            if is_monthly:
+                records = _load_period_records(cursor, academic_year, [data.student_id])
+                schedule = _build_monthly_schedule([item], start_year, records.get(data.student_id, {}), waivers, _today())
+                month = next(row for row in schedule if row["period_key"] == period_key)
+                advance_applied = month["advance_applied"]
+            remaining_due = round(max(due - previously_paid - advance_applied, 0.0), 2)
 
             # Case A: Status == Pending -> Safe reversal (do not hard-delete audit history!)
             if data.status == "Pending":
@@ -1044,31 +1060,11 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
                 connection.commit()
                 return {"message": "Installment marked as pending. Existing transactions preserved as reversed."}
 
-            # Duplicate prevention 1: Idempotency key
-            if data.idempotency_key:
-                clean_idemp = data.idempotency_key.strip()
-                cursor.execute(
-                    "SELECT payment_id, amount_paid, payment_date, status, remarks FROM fee_payments WHERE remarks LIKE %s",
-                    (f"%[idemp:{clean_idemp}]%",),
-                )
-                idemp_match = cursor.fetchone()
-                if idemp_match:
-                    connection.commit()
-                    return {
-                        "message": "Payment already recorded (idempotent request).",
-                        "payment_id": idemp_match["payment_id"],
-                        "amount_paid": float(idemp_match["amount_paid"]),
-                        "status": idemp_match["status"],
-                    }
-
             # Determine payment amount
             if data.status == "Paid":
-                if previously_paid == 0:
-                    amount = due
-                else:
-                    if remaining_due <= 0:
-                        raise HTTPException(status_code=400, detail="This fee installment has already been paid in full.")
-                    amount = remaining_due
+                if remaining_due <= 0:
+                    raise HTTPException(status_code=400, detail="This fee installment has already been paid in full.")
+                amount = remaining_due
             else:
                 if data.amount_paid is None or data.amount_paid <= 0:
                     raise HTTPException(status_code=400, detail="Enter an amount greater than 0.")
@@ -1086,15 +1082,16 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
                 raise HTTPException(status_code=409, detail="A payment with the exact same details was just recorded. Duplicate request prevented.")
 
             new_total_paid = round(previously_paid + amount, 2)
-            txn_status = "Paid" if (new_total_paid >= due - 0.005) else "Partial"
+            balance = round(max(due - new_total_paid - advance_applied, 0.0), 2)
+            txn_status = "Paid" if balance == 0 else "Partial"
 
             # Build remarks with actor and idempotency tracking
             rem_parts = []
-            if data.remarks and data.remarks.strip():
-                rem_parts.append(data.remarks.strip())
-            rem_parts.append(f"[by:{actor}]")
             if data.idempotency_key and data.idempotency_key.strip():
                 rem_parts.append(f"[idemp:{data.idempotency_key.strip()}]")
+            rem_parts.append(f"[by:{actor}]")
+            if data.remarks and data.remarks.strip():
+                rem_parts.append(data.remarks.strip())
             final_remarks = " ".join(rem_parts)[:255]
 
             name = (data.student_name or "").strip()[:60] or f"Student {data.student_id}"
@@ -1115,7 +1112,7 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
                 "previously_paid": previously_paid,
                 "total_paid_installment": new_total_paid,
                 "installment_due": due,
-                "remaining_balance": round(max(due - new_total_paid, 0.0), 2),
+                "remaining_balance": balance,
                 "status": txn_status,
                 "payment_mode": data.payment_mode or "Cash",
                 "payment_date": payment_date.isoformat(),
@@ -1127,7 +1124,7 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
                 "payment_id": new_payment_id,
                 "amount_paid": amount,
                 "total_paid": new_total_paid,
-                "remaining_balance": round(max(due - new_total_paid, 0.0), 2),
+                "remaining_balance": balance,
                 "status": txn_status,
             }
     except HTTPException:

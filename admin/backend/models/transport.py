@@ -1,3 +1,4 @@
+from pydantic import Field
 from models.safe import SafeFormModel
 from typing import Optional
 from datetime import date
@@ -6,7 +7,7 @@ class TransportVehicle(SafeFormModel):
     vehicle_number: str
     vehicle_type: str = "Bus"
     model_name: str
-    capacity: int
+    capacity: int = Field(gt=0)
     route_name: str
     fitness_expiry: Optional[date] = None
     status: str = "Active"

@@ -661,15 +661,11 @@ window.showDeleteConfirmationModal = function ({
 
         if (!classSelect.dataset.sectionsLinked) {
             classSelect.dataset.sectionsLinked = "1";
-            classSelect.addEventListener("change", async () => {
-                let latest = [];
-                try {
-                    latest = await window.getClassSettings();
-                } catch (_) {}
+            classSelect.addEventListener("change", () => {
                 fill(
                     sectionSelect,
                     sectionPlaceholder,
-                    sectionsFor(latest, classSelect.value).map((v) => ({ value: v, label: `Section ${v}` })),
+                    sectionsFor(classes, classSelect.value).map((v) => ({ value: v, label: `Section ${v}` })),
                     ""
                 );
             });

@@ -104,7 +104,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             const submissions = document.createElement("span");
             submissions.className = "submissions-badge";
-            submissions.textContent = "0 / 68 Submitted";
+            submissions.textContent = "Local preview";
 
             const status = document.createElement("span");
             status.className = "status-active";
@@ -117,7 +117,7 @@ document.addEventListener("DOMContentLoaded", () => {
             closeModal();
             form.reset();
 
-            alert("Assignment created and posted to student dashboards!");
+            alert("Assignment preview added to this page. Reloading clears it.");
         });
     }
 });

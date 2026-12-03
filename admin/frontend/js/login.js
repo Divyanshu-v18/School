@@ -44,11 +44,11 @@ document.addEventListener("DOMContentLoaded", () => {
         },
         teacher: {
             username: "",
-            redirect: "dashboard.html"
+            redirect: "attendance.html"
         },
         staff: {
             username: "",
-            redirect: "dashboard.html"
+            redirect: "fees.html"
         }
     };
 
@@ -308,7 +308,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     submitBtnLabel.textContent = "Redirecting...";
                 }
 
-                window.location.replace("dashboard.html");
+                window.location.replace(ROLE_PRESETS[data.user.role].redirect);
             } catch (error) {
                 setLoading(false);
 

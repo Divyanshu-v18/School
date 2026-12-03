@@ -28,22 +28,6 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        const formData = new FormData(form);
-
-        const enquiry = {
-            parentName: formData.get("parentName").trim(),
-            phone: phone,
-            email: formData.get("email").trim(),
-            childName: formData.get("childName").trim(),
-            dob: formData.get("dob"),
-            classApplying: formData.get("classApplying"),
-            previousSchool: formData.get("previousSchool").trim(),
-            message: formData.get("message").trim()
-        };
-
-        // Frontend-only stage: no database or email submission yet.
-        console.log("Admission enquiry preview:", enquiry);
-
         status.textContent =
             "The form is ready. Enquiry submission will be enabled when the school backend is connected.";
 

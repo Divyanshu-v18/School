@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Assignment preview regression</title>
+<button id="openAddAssignmentBtn">Add</button>
+<div id="addAssignmentModal">
+  <form id="addAssignmentForm">
+    <input id="asgTitle"><select id="asgClass"><option>8</option></select>
+    <input id="asgSubject"><input id="asgDueDate" type="date">
+    <textarea id="asgInstructions"></textarea><button>Preview</button>
+  </form>
+</div>
+<div id="assignmentsList"></div><output id="result">UNTESTED</output>
+<script>
+  const messages = [], errors = [];
+  window.alert = message => messages.push(message);
+  window.addEventListener("error", event => errors.push(event.message));
+  window.populateClassSelect = () => {};
+</script>
+<script src="../admin/frontend/js/assignment.js"></script>
+<script>
+  window.addEventListener("load", () => {
+    document.querySelector("#openAddAssignmentBtn").click();
+    document.querySelector("#asgTitle").value = "QA homework";
+    document.querySelector("#asgSubject").value = "Art";
+    document.querySelector("#asgDueDate").value = "2026-12-15";
+    document.querySelector("form").requestSubmit();
+    const saved = document.querySelector(".assignment-title")?.textContent;
+    document.querySelector("#result").textContent =
+      saved === "QA homework" && messages.at(-1)?.includes("Reloading clears it") &&
+      errors.length === 0 ? "PASS" : "FAIL " + errors.join(", ");
+  });
+</script>
