@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 from fastapi import HTTPException
+from services.fee_audit import append as audit
 
 ZERO = Decimal("0.00")
 FACTORS = {"yearly": 1, "one_time": 1, "half_yearly": 2, "quarterly": 4}
@@ -315,13 +316,21 @@ def allocate(
                     amount,
                     kind,
                     effective,
-                    actor,
+                    actor.get("username") or "collector",
                     reason,
                     ("adj:" + key) if key else "automatic",
                     source_balance if key else credit,
                     destination_due if key else o["remaining_balance"],
                 ),
             )
+            credit_before=source_balance if key else credit
+            due_before=destination_due if key else o["remaining_balance"]
+            audit(cur,actor,{"adjustment":"ADJUST_ADVANCE","direct":"ALLOCATE_PAYMENT","advance":"SETTLE_ADVANCE"}[kind],
+                  cur.lastrowid,student_id=state["student_id"],payment_id=pid,year=state["academic_year"],
+                  previous={"available":credit_before,"outstanding":due_before},
+                  updated={"available":credit_before-amount,"outstanding":due_before-amount,"amount":amount,
+                           "period":o["period_key"],"effective_date":effective,"source_head":p["head_id"],
+                           "destination_head":o["head_id"],"payment_date":p["payment_date"]},reason=reason)
             state["balances"][pid] -= amount
             o["remaining_balance"] -= amount
             if key:

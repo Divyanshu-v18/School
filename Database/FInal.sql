@@ -1269,3 +1269,24 @@ CREATE TABLE `fee_allocations` (
   CONSTRAINT `fk_fee_allocation_source` FOREIGN KEY (`payment_id`) REFERENCES `fee_receipt_sources` (`payment_id`),
   CONSTRAINT `fk_fee_allocation_obligation` FOREIGN KEY (`obligation_id`) REFERENCES `fee_obligations` (`obligation_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE `fee_audit_logs` (
+  `audit_id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `event_utc` datetime(6) DEFAULT NULL,
+  `action` varchar(80) NOT NULL,
+  `actor_id` bigint DEFAULT NULL,
+  `actor_name` varchar(255) DEFAULT NULL,
+  `actor_role` varchar(40) DEFAULT NULL,
+  `entity_id` bigint DEFAULT NULL,
+  `student_id` bigint DEFAULT NULL,
+  `payment_id` bigint DEFAULT NULL,
+  `academic_year` char(9) DEFAULT NULL,
+  `previous_values` json DEFAULT NULL,
+  `updated_values` json DEFAULT NULL,
+  `reason` text,
+  `legacy_key` char(64) DEFAULT NULL,
+  `legacy_record` json DEFAULT NULL,
+  PRIMARY KEY (`audit_id`),
+  UNIQUE KEY `uq_fee_audit_legacy` (`legacy_key`),
+  KEY `idx_fee_audit_payment` (`payment_id`,`audit_id`),
+  KEY `idx_fee_audit_student` (`student_id`,`academic_year`,`audit_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

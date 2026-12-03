@@ -72,6 +72,7 @@ def initialize_heads(cur, year):
 
 def startup_defaults(cur):
     for query in (
+        "SELECT audit_id,event_utc,legacy_key FROM fee_audit_logs LIMIT 0",
         "SELECT allocation_id,before_credit,processed_at FROM fee_allocations LIMIT 0",
         "SELECT payment_id,request_key,request_fingerprint FROM fee_receipt_sources LIMIT 0",
         "SELECT obligation_id,deadline,principal FROM fee_obligations LIMIT 0",

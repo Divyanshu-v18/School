@@ -109,7 +109,7 @@
         ["studentTotalFee", "studentPaidFee", "studentPendingFee"].forEach(id => { document.getElementById(id).textContent = "…"; });
         messageRow(scheduleBody, 9, "Loading fee schedule…");
         messageRow(otherFeesBody, 9, "Loading other fees…");
-        messageRow(historyBody, 7, "Loading payment history…");
+        messageRow(historyBody, 9, "Loading payment history…");
         listView.hidden = true; detailView.hidden = false;
         await loadStudentDetail();
     }
@@ -202,7 +202,7 @@
             showError(`Unable to load payment history: ${error.message}`);
             messageRow(scheduleBody, 10, "Fee schedule could not be loaded.");
             messageRow(otherFeesBody, 9, "Other fees could not be loaded.");
-            messageRow(historyBody, 8, "Payment history could not be loaded.");
+            messageRow(historyBody, 9, "Payment history could not be loaded.");
         }
     }
 
@@ -641,7 +641,7 @@
 
     function renderHistory(payments) {
         historyBody.replaceChildren();
-        if (!payments.length) { messageRow(historyBody, 8, "No payments recorded yet for the fees currently set in Fee Structure."); return; }
+        if (!payments.length) { messageRow(historyBody, 9, "No payments recorded yet for the fees currently set in Fee Structure."); return; }
         payments.forEach(payment => {
             const row = document.createElement("tr");
             const isRev = payment.status === "Reversed" || payment.is_reversed;
@@ -652,6 +652,7 @@
             [payment.month, payment.fee_type, money(payment.amount_paid), formatDate(payment.payment_date), payment.payment_mode || "—"].forEach(value => {
                 const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
             });
+            window.appendFeeAuditHistory(row, payment.audit_history);
             const statusCell = document.createElement("td");
             if (isRev) {
                 const badge = document.createElement("span");

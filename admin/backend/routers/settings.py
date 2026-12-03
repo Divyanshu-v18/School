@@ -17,7 +17,7 @@ def get_settings():
     """Retrieve all school settings as key-value pairs."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
-            cur.execute("SELECT setting_key, setting_value FROM school_settings")
+            cur.execute("SELECT setting_key, setting_value FROM school_settings WHERE setting_key <> 'fee_audit_logs'")
             rows = cur.fetchall()
             return {r["setting_key"]: r["setting_value"] for r in rows}
     except HTTPException:
@@ -37,6 +37,8 @@ def save_settings(settings: dict):
 
     # Only validation errors should return HTTP 422.
     try:
+        if any(key.strip().casefold() == "fee_audit_logs" for key in settings):
+            raise ValueError("Historical fee audit storage is read-only.")
         cleaned_settings = validate_settings(settings)
     except ValueError as val_err:
         raise HTTPException(
