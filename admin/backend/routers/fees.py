@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from services import fee_ledger as ledger
+from services.fee_audit import append as _log_fee_audit, clocks
 from models.fee import AdvanceAdjustment, FeeHeadEdit
 from database import db_cursor
 from services.fee_defaults import initialize_heads
@@ -70,7 +71,7 @@ def list_fee_heads(academic_year: str = Query(default_factory=_default_academic_
 
 
 @router.post("/fees/heads")
-def create_fee_head(data: FeeHeadIn, academic_year: str = Query(default_factory=_default_academic_year)):
+def create_fee_head(data: FeeHeadIn, request: Request, academic_year: str = Query(default_factory=_default_academic_year)):
     academic_year = _valid_year(academic_year)
     with db_cursor(dictionary=True) as (cursor, _):
         heads = initialize_heads(cursor, academic_year)
@@ -81,11 +82,12 @@ def create_fee_head(data: FeeHeadIn, academic_year: str = Query(default_factory=
                       "due_day": data.due_day, "description": data.description, "is_active": True,
                       "late_fee": data.late_fee if data.frequency == "monthly" else None})
         _save_fee_heads(cursor, academic_year, heads)
+        _log_fee_audit(cursor, request.state.user, "CREATE_FEE_HEAD", head_id, year=academic_year, updated=heads[-1])
         return {"head_id": head_id, "message": "Fee head created."}
 
 
 @router.put("/fees/heads/{head_id}")
-def update_fee_head(head_id: int, data: FeeHeadEdit, academic_year: str = Query(default_factory=_default_academic_year)):
+def update_fee_head(head_id: int, data: FeeHeadEdit, request: Request, academic_year: str = Query(default_factory=_default_academic_year)):
     academic_year = _valid_year(academic_year)
     with db_cursor(dictionary=True) as (cursor, _):
         heads = initialize_heads(cursor, academic_year)
@@ -96,6 +98,7 @@ def update_fee_head(head_id: int, data: FeeHeadEdit, academic_year: str = Query(
             raise HTTPException(status_code=400, detail="A fee head with this name already exists.")
         if target.get("system_code") and any(getattr(data, field) != target.get(field) for field in data.model_fields_set - {"name"}):
             raise HTTPException(409, "System fee heads may only be renamed.")
+        previous = target.copy()
         old_name = target["name"]
         if target.get("system_code"):
             target["name"] = data.name
@@ -110,6 +113,7 @@ def update_fee_head(head_id: int, data: FeeHeadEdit, academic_year: str = Query(
             _ensure_waiver_table(cursor)
             cursor.execute("UPDATE fee_fine_waivers SET fee_type = %s WHERE fee_type = %s AND academic_year = %s",
                            (data.name, old_name, academic_year))
+        _log_fee_audit(cursor, request.state.user, "UPDATE_FEE_HEAD", head_id, year=academic_year, previous=previous, updated=target)
         return {"message": "Fee head updated."}
 
 
@@ -152,24 +156,19 @@ def delete_fee_head(head_id: int, academic_year: str = Query(default_factory=_de
             (academic_year,head_id,academic_year,head_id))
         has_references = bool(cursor.fetchone()) or has_payments or has_waivers
 
+        previous = target.copy()
         target["is_active"] = False
         _save_fee_heads(cursor, academic_year, heads)
 
         if has_references:
             # Preserve fee_structure for historical reference; do not delete!
-            _log_fee_audit(cursor, actor, "DEACTIVATE_FEE_HEAD", head_id, {
-                "academic_year": academic_year, "name": target["name"],
-                "note": "Fee head deactivated with active or reversed historical payment/waiver references preserved in fee structure and receipts."
-            })
+            _log_fee_audit(cursor, user or {}, "DEACTIVATE_FEE_HEAD", head_id, year=academic_year, previous=previous, updated=target)
             connection.commit()
             return {"message": "Fee head deactivated. Historical payment records and fee structure preserved."}
         else:
             cursor.execute("DELETE FROM fee_structure WHERE fee_type = %s AND academic_year = %s",
                            (target["name"], academic_year))
-            _log_fee_audit(cursor, actor, "DELETE_FEE_HEAD", head_id, {
-                "academic_year": academic_year, "name": target["name"],
-                "note": "Fee head and unused fee structure deleted."
-            })
+            _log_fee_audit(cursor, user or {}, "DELETE_FEE_HEAD", head_id, year=academic_year, previous=previous, updated=target)
             connection.commit()
             return {"message": "Fee head deleted."}
 
@@ -206,7 +205,7 @@ def list_fee_structures(academic_year: str = Query(default_factory=_default_acad
 
 
 @router.put("/fees/structures/bulk")
-def save_fee_structures(data: FeeStructureBulk):
+def save_fee_structures(data: FeeStructureBulk, request: Request):
     FeeOverviewQuery(academic_year=data.academic_year)
     with db_cursor(dictionary=True, autocommit=False) as (cursor, connection):
         heads = {
@@ -266,6 +265,10 @@ def save_fee_structures(data: FeeStructureBulk):
                         data.academic_year,
                     ),
                 )
+            if (old or {}).get("amount") != item.amount:
+                _log_fee_audit(cursor, request.state.user, "UPDATE_FEE_STRUCTURE", item.head_id,
+                               year=data.academic_year, previous={"class":class_name,"amount":(old or {}).get("amount")},
+                               updated={"class":class_name,"amount":item.amount})
         connection.commit()
     return {"message": "Fee structure saved.", "updated": len(data.items)}
 
@@ -400,9 +403,27 @@ def get_class_student_fees(
 def get_student_payment_history(
     student_id: int = Query(gt=0),
     academic_year: str = Query(default_factory=_default_academic_year),
+    request: Request = None,
 ):
     with db_cursor(dictionary=True) as (cur, _):
         state = _ledger(cur, student_id, _valid_year(academic_year))
+        events={}
+        if state["payments"]:
+            ids=[p["payment_id"] for p in state["payments"]]
+            cur.execute("SELECT action,event_utc,payment_id,entity_id,previous_values,updated_values FROM fee_audit_logs WHERE payment_id IN ("+
+                        ",".join(["%s"]*len(ids))+") ORDER BY audit_id",tuple(ids))
+            for event in cur.fetchall():
+                utc,ist=clocks(event["event_utc"])
+                record={"action":event["action"],"utc":utc,"ist":ist,"entity_id":event["entity_id"]}
+                if request and request.state.user["role"]=="admin":
+                    for key in ("previous_values","updated_values"):
+                        raw=event[key]
+                        record[key]=json.loads(raw) if isinstance(raw,str) else raw
+                events.setdefault(event["payment_id"],[]).append(record)
+        allocation_times={e["entity_id"]:e["ist"] for group in events.values() for e in group
+                          if e["action"] in {"OPENING_ALLOCATION","ALLOCATE_PAYMENT","ADJUST_ADVANCE","SETTLE_ADVANCE"}}
+        for allocation in state["allocations"]:
+            allocation["audit_time_ist"]=allocation_times.get(allocation["allocation_id"])
         for p in state["payments"]:
             p.update(
                 month=(
@@ -411,6 +432,7 @@ def get_student_payment_history(
                     else "Unclassified"
                 ),
                 is_reversed=p["status"] == "Pending",
+                audit_history=events.get(p["payment_id"],[]),
             )
         return dict(
             state,
@@ -547,12 +569,12 @@ def adjust_advance(data: AdvanceAdjustment, request: Request):
             ):
                 raise HTTPException(409, "Adjustment key already used.")
             return {"message": "Adjustment already recorded."}
-        ledger.allocate(cur, state, _today(), request.state.user["username"])
+        ledger.allocate(cur, state, _today(), request.state.user)
         ledger.allocate(
             cur,
             state,
             _today(),
-            request.state.user["username"],
+            request.state.user,
             source=data.source_head,
             destination=data.destination_head,
             limit=data.amount,
@@ -563,7 +585,7 @@ def adjust_advance(data: AdvanceAdjustment, request: Request):
 
 
 @router.post("/fees/reconcile")
-def reconcile():
+def reconcile(request: Request = None):
     with db_cursor(dictionary=True) as (cur, _):
         cur.execute(
             "SELECT DISTINCT student_id,academic_year FROM fee_receipt_sources ORDER BY student_id,academic_year"
@@ -577,7 +599,7 @@ def reconcile():
             if state["review_required"]:
                 held.append(row)
             else:
-                ledger.allocate(cur, state, _today(), "reconciliation")
+                ledger.allocate(cur, state, _today(), request.state.user if request else {"username":"reconciliation","role":"system"})
     return {"processed": len(pairs) - len(held), "held": held}
 
 
@@ -680,34 +702,6 @@ def _class_fee_items(cursor, academic_year: str, class_key: str) -> list[dict]:
     return items
 
 
-def _log_fee_audit(cursor, actor: str, action: str, entity_id: int, details: dict) -> None:
-    """Store fee audit event in school_settings JSON log."""
-    now_iso = datetime.now().isoformat()
-    log_entry = {
-        "timestamp": now_iso,
-        "actor": actor,
-        "action": action,
-        "entity_id": entity_id,
-        "details": details,
-    }
-    cursor.execute("SELECT setting_value FROM school_settings WHERE setting_key = 'fee_audit_logs'")
-    row = cursor.fetchone()
-    logs = []
-    if row and row.get("setting_value"):
-        try:
-            logs = json.loads(row["setting_value"])
-        except Exception:
-            logs = []
-    logs.append(log_entry)
-    if len(logs) > 1000:
-        logs = logs[-1000:]
-    cursor.execute(
-        """INSERT INTO school_settings (setting_key, setting_value) VALUES ('fee_audit_logs', %s)
-           ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)""",
-        (json.dumps(logs),),
-    )
-
-
 def _load_waivers(cursor, academic_year: str, student_ids: list | None = None) -> dict:
     """Late-fine waivers per student: {student_id: {"all": bool, "months": {(fee head, period)}}}."""
     _ensure_waiver_table(cursor)
@@ -746,9 +740,12 @@ def _student_class(cursor, student_id: int, required: bool = True) -> str:
     return class_key
 
 
-def _set_waiver(cursor, student_id: int, academic_year: str, fee_type: str, period: str, waived: bool, reason=None) -> None:
+def _set_waiver(cursor, student_id: int, academic_year: str, fee_type: str, period: str, waived: bool, actor, reason=None) -> None:
     """Add or remove one late-fine waiver row."""
     _ensure_waiver_table(cursor)
+    args=(student_id,academic_year,fee_type,period)
+    cursor.execute("SELECT reason FROM fee_fine_waivers WHERE student_id=%s AND academic_year=%s AND fee_type=%s AND fee_period=%s",args)
+    previous=cursor.fetchone()
     if waived:
         cursor.execute(
             """INSERT INTO fee_fine_waivers (student_id, academic_year, fee_type, fee_period, reason)
@@ -761,6 +758,11 @@ def _set_waiver(cursor, student_id: int, academic_year: str, fee_type: str, peri
             "DELETE FROM fee_fine_waivers WHERE student_id = %s AND academic_year = %s AND fee_type = %s AND fee_period = %s",
             (student_id, academic_year, fee_type, period),
         )
+
+
+    _log_fee_audit(cursor,actor,"WAIVE_FINE" if waived else "UNWAIVE_FINE",student_id,
+                   student_id=student_id,year=academic_year,previous={"waived":previous is not None,"reason":(previous or {}).get("reason")},
+                   updated={"fee_type":fee_type,"period":period,"waived":waived},reason=reason)
 
 
 def _collection_fingerprint(data: FeePaymentUpdate) -> str:
@@ -832,10 +834,10 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
             raise HTTPException(409, "A collected fine needs individual review.")
         if data.waive_fine is not None:
             _set_waiver(
-                cur, data.student_id, year, target["fee_type"], period, data.waive_fine
+                cur, data.student_id, year, target["fee_type"], period, data.waive_fine, actor, data.remarks
             )
             state = _ledger(cur, data.student_id, year)
-        ledger.allocate(cur, state, _today(), actor.get("username", "collector"))
+        ledger.allocate(cur, state, _today(), actor)
         current = _ledger(cur, data.student_id, year)
         target = next(
             o
@@ -882,20 +884,12 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
             if exc.errno == 1062:
                 raise HTTPException(409, "Collection key already used for a different payment.") from exc
             raise
-        ledger.allocate(
-            cur,
-            _ledger(cur, data.student_id, year),
-            _today(),
-            actor.get("username", "collector"),
-        )
-        _log_fee_audit(
-            cur,
-            actor.get("username", "collector"),
-            "RECORD_PAYMENT",
-            pid,
-            {"student_id": data.student_id, "amount_paid": str(amount)},
-        )
-        return _collection_receipt(cur, data.idempotency_key, fingerprint)
+        receipt = _collection_receipt(cur, data.idempotency_key, fingerprint)
+        _log_fee_audit(cur, actor, "RECORD_PAYMENT", pid, student_id=data.student_id,
+                       payment_id=pid, year=year, updated={k:v for k,v in receipt.items() if k!="message"} | {"remarks":data.remarks,"student_name":payer,"class_name":state["class_key"],"head_id":target["head_id"]})
+        ledger.allocate(cur, _ledger(cur, data.student_id, year), _today(), actor)
+        return receipt
+
 
 
 @router.post("/fees/student-payments/{payment_id}/reverse")
@@ -909,7 +903,7 @@ def reverse_student_fee_payment(payment_id: int, data: FeePaymentReversalIn, req
     try:
         with db_cursor(dictionary=True, autocommit=False) as (cursor, connection):
             cursor.execute(
-                "SELECT payment_id, student_id, student_name, fee_type, fee_period, amount_paid, payment_date, status, remarks FROM fee_payments WHERE payment_id = %s",
+                "SELECT payment_id, student_id, student_name, class_name, fee_type, fee_period, amount_paid, payment_date, payment_mode, status, remarks FROM fee_payments WHERE payment_id = %s",
                 (payment_id,),
             )
             payment = cursor.fetchone()
@@ -932,13 +926,11 @@ def reverse_student_fee_payment(payment_id: int, data: FeePaymentReversalIn, req
                 "UPDATE fee_payments SET status = 'Pending', remarks = %s WHERE payment_id = %s",
                 (new_remarks[:255], payment_id),
             )
-            _log_fee_audit(cursor, actor, "REVERSE_TRANSACTION", payment_id, {
-                "student_id": payment["student_id"],
-                "fee_type": payment["fee_type"],
-                "fee_period": payment["fee_period"],
-                "amount_paid": str(payment["amount_paid"]),
-                "reason": reason,
-            })
+            cursor.execute("SELECT academic_year FROM fee_receipt_sources WHERE payment_id=%s",(payment_id,))
+            source=cursor.fetchone() or {}
+            updated=dict(payment,status="Pending",remarks=new_remarks[:255])
+            _log_fee_audit(cursor,user,"REVERSE_TRANSACTION",payment_id,student_id=payment["student_id"],
+                           payment_id=payment_id,year=source.get("academic_year"),previous=payment,updated=updated,reason=reason)
             connection.commit()
             return {"message": "Payment reversed successfully.", "payment_id": payment_id}
     except HTTPException:
@@ -949,21 +941,23 @@ def reverse_student_fee_payment(payment_id: int, data: FeePaymentReversalIn, req
 
 
 @router.get("/fees/audit-logs")
-def get_fee_audit_logs(request: Request = None):
+def get_fee_audit_logs(request: Request, before_id: int | None = Query(None, gt=0), limit:int=Query(100,ge=1,le=500)):
     """Admin retrieves the fee audit log history."""
     user = getattr(request.state, "user", None) if request and hasattr(request, "state") else None
     if not user or user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Only administrators can view fee audit logs.")
     with db_cursor(dictionary=True) as (cursor, _):
-        cursor.execute("SELECT setting_value FROM school_settings WHERE setting_key = 'fee_audit_logs'")
-        row = cursor.fetchone()
-        logs = []
-        if row and row.get("setting_value"):
-            try:
-                logs = json.loads(row["setting_value"])
-            except Exception:
-                logs = []
-        return {"audit_logs": list(reversed(logs))}
+        condition = " WHERE audit_id < %s" if before_id else ""
+        cursor.execute("SELECT * FROM fee_audit_logs"+condition+" ORDER BY audit_id DESC LIMIT %s",
+                       (before_id,limit) if before_id else (limit,))
+        rows=cursor.fetchall()
+        for row in rows:
+            row["timestamp"],row["timestamp_ist"]=clocks(row.pop("event_utc"))
+            row["actor"]=row["actor_name"]
+            for field in ("previous_values","updated_values","legacy_record"):
+                if isinstance(row[field],str):row[field]=json.loads(row[field])
+            row["details"]=(row["legacy_record"] or {}).get("details") if isinstance(row["legacy_record"],dict) else row["updated_values"]
+        return {"audit_logs":rows,"next_before_id":rows[-1]["audit_id"] if len(rows)==limit else None}
 
 
 @router.put("/fees/student-fine-waiver")
@@ -1004,14 +998,7 @@ def update_fine_waiver(data: FineWaiverUpdate, request: Request = None):
                 if not whole_year and not any(o["fine"] for o in affected):
                     raise HTTPException(400,"No late fine applies to this installment.")
 
-            _set_waiver(cursor, data.student_id, academic_year, fee_type, data.period, data.waived, (data.reason or "").strip() or None)
-            _log_fee_audit(cursor, actor, "WAIVE_FINE" if data.waived else "UNWAIVE_FINE", data.student_id, {
-                "academic_year": academic_year,
-                "fee_type": fee_type,
-                "period": data.period,
-                "waived": data.waived,
-                "reason": (data.reason or "").strip() or None,
-            })
+            _set_waiver(cursor, data.student_id, academic_year, fee_type, data.period, data.waived, user or {}, (data.reason or "").strip() or None)
             connection.commit()
         return {
             "message": "Late fine waived." if data.waived else "Late fine will be charged.",

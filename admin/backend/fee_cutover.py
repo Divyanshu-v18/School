@@ -9,6 +9,7 @@ from pathlib import Path
 
 from database import DB_NAME, db_cursor
 from routers.fees import _ledger, _valid_year, _period_keys
+from services.fee_audit import append as audit
 from services.fee_ledger import lock_student, snapshot
 
 
@@ -114,8 +115,13 @@ def apply(entries, cutoff):
                         o["remaining_balance"],
                     ),
                 )
+                audit(cur,{"username":"owner-cutover","role":"system"},"OPENING_ALLOCATION",cur.lastrowid,
+                      student_id=sid,payment_id=pid,year=year,previous={"credit":credit,"due":o["remaining_balance"]},
+                      updated={"credit":credit-amount,"due":o["remaining_balance"]-amount,"period":row["period"],
+                               "effective_date":effective},reason=entry["evidence"])
                 credit -= amount
                 o["remaining_balance"] -= amount
+            audit(cur,{"username":"owner-cutover","role":"system"},"CLASSIFY_RECEIPT",pid,student_id=sid,payment_id=pid,year=year,updated={"head_id":head,"verified_advance":credit},reason=entry["evidence"])
             if credit != Decimal(entry["verified_advance"]):
                 raise ValueError("Opening credit does not reconcile")
 

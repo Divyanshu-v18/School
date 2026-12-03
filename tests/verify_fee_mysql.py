@@ -238,6 +238,8 @@ def run(socket):
             cur.execute("SELECT COUNT(*),SUM(amount_paid) FROM fee_payments")
             from decimal import Decimal
             assert cur.fetchone() == (count_before + 1, cash_before + Decimal("1.01"))
+        from fee_audit_mysql_checks import verify
+        verify(client, database, b, year)
     print(f"MySQL reconciliation assertions passed in {name}.")
 
 

@@ -612,9 +612,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 appendCells(tr, [formatDate(item.payment_date), item.payment_mode]);
             });
 
-        fillRows(document.getElementById("feesReceiptsBody"), data.payments || [], 7,
+        fillRows(document.getElementById("feesReceiptsBody"), data.payments || [], 8,
             "No payments have been recorded yet.", (tr, item) => {
                 appendCells(tr, [item.month, item.fee_type, formatCurrency(item.amount_paid), formatDate(item.payment_date), item.payment_mode]);
+                window.appendFeeAuditHistory(tr, item.audit_history);
                 appendStatus(tr, item.status);
                 appendCells(tr, [item.remarks]);
             });

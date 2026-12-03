@@ -140,6 +140,7 @@ def fee_db(monkeypatch):
         CREATE TABLE school_settings(setting_key TEXT PRIMARY KEY, setting_value TEXT);
         CREATE TABLE fee_structure(fee_id INTEGER, class_name TEXT, academic_year TEXT, fee_type TEXT, amount NUMERIC);
         CREATE TABLE fee_fine_waivers(student_id INTEGER, academic_year TEXT, fee_type TEXT, fee_period TEXT);
+        CREATE TABLE fee_audit_logs(audit_id INTEGER PRIMARY KEY,event_utc TEXT,action TEXT,entity_id INTEGER,actor_id INTEGER,actor_name TEXT,actor_role TEXT,student_id INTEGER,payment_id INTEGER,academic_year TEXT,previous_values TEXT,updated_values TEXT,reason TEXT);
         CREATE TABLE fee_receipt_sources(payment_id INTEGER PRIMARY KEY,student_id INTEGER,academic_year TEXT,head_id INTEGER,request_key TEXT UNIQUE,request_fingerprint TEXT);
         CREATE TABLE fee_obligations(obligation_id INTEGER PRIMARY KEY,student_id INTEGER,academic_year TEXT,head_id INTEGER,period_key TEXT,class_key TEXT,effective_date DATE,deadline DATE,principal NUMERIC,late_fee NUMERIC);
         CREATE TABLE fee_allocations(allocation_id INTEGER PRIMARY KEY,payment_id INTEGER,obligation_id INTEGER,amount NUMERIC,kind TEXT,effective_date DATE,actor TEXT,reason TEXT,request_key TEXT,before_credit NUMERIC,before_due NUMERIC);
@@ -155,6 +156,7 @@ def fee_db(monkeypatch):
     class Cursor:
         def execute(self, sql, params=()):
             sql = sql.replace("%s", "?").replace(" FOR UPDATE", "")
+            sql = sql.replace("UTC_TIMESTAMP(6)", "CURRENT_TIMESTAMP")
             sql = sql.replace("NOW() - INTERVAL 4 SECOND", "datetime('now','-4 seconds')")
             sql = sql.replace("ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)",
                               "ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value")
@@ -260,13 +262,13 @@ def test_collection_rollback_reuses_same_intent(fee_db, monkeypatch):
     payment = FeePaymentUpdate(student_id=1, academic_year="2026-2027", fee_type="Tuition",
                                period="2026-04", status="Partial", amount_paid="250",
                                remarks="Family payment", idempotency_key="after-rollback")
-    def reject_audit(*args):
+    def reject_audit(*args, **kwargs):
         raise RuntimeError("injected write failure")
     with monkeypatch.context() as patch:
         patch.setattr(fees, "_log_fee_audit", reject_audit)
         with pytest.raises(RuntimeError, match="injected write failure"):
             fees.update_student_fee_payment(payment)
-    for table in ("fee_payments", "fee_receipt_sources", "fee_allocations"):
+    for table in ("fee_payments", "fee_receipt_sources", "fee_allocations", "fee_audit_logs"):
         assert fee_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
     receipt = fees.update_student_fee_payment(payment)
     assert fees.update_student_fee_payment(payment) == receipt

@@ -51,7 +51,7 @@
                 add(box,"h4","Allocation history");
                 const ids=new Set(state.receipts.filter(p=>p.head_id===r.head_id).map(p=>p.payment_id));
                 for(const a of state.allocations.filter(a=>ids.has(a.payment_id)))
-                    add(box,"p",`#${a.payment_id} · ${a.kind} · ${a.period_key} · ${money(a.amount)} · effective ${a.effective_date} · processed ${a.processed_at} · ${a.reason || ""} ${a.kind === "adjustment" ? " · "+a.actor+" · credit "+money(a.before_credit)+" → "+money(a.after_credit)+" · outstanding "+money(a.before_due)+" → "+money(a.after_due) : ""}`);
+                    add(box,"p",`#${a.payment_id} · ${a.kind} · ${a.period_key} · ${money(a.amount)} · effective ${a.effective_date} · ${a.audit_time_ist ? "audited "+a.audit_time_ist : "historical processing time (as recorded): "+(a.processed_at || "unknown")} · ${a.reason || ""} ${a.kind === "adjustment" ? " · "+a.actor+" · credit "+money(a.before_credit)+" → "+money(a.after_credit)+" · outstanding "+money(a.before_due)+" → "+money(a.after_due) : ""}`);
                 add(box,"h4","Future coverage");
                 for(const o of state.rows.filter(o=>o.head_id===r.head_id && Number(o.advance_applied)>0))
                     add(box,"p",o.period+" · "+money(o.advance_applied)+" · "+o.status);
