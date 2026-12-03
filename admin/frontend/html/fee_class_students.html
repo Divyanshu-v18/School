@@ -32,6 +32,12 @@
                 </nav>
                 <div id="classStudentsError" class="overview-error" role="alert" hidden></div>
 
+                <div id="pendingCollection" class="overview-error" role="status" hidden>
+                    <span id="pendingCollectionMessage"></span>
+                    <button type="button" class="view-students-btn" id="retryCollection">Retry same payment</button>
+                    <button type="button" class="cancel-dialog" id="resolveCollection" hidden>Resolve after checking history</button>
+                </div>
+
                 <!-- View 1: students of the class -->
                 <div id="studentListView">
                     <button class="back-to-records" type="button" id="backToPaymentRecords">← Back to Payment Records</button>

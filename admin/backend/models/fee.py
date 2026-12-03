@@ -59,7 +59,7 @@ class FeePaymentUpdate(SafeFormModel):
     payment_mode: Optional[str] = Field(default=None, pattern=r"^(Cash|Online|Cheque|UPI)$")
     remarks: Optional[str] = Field(default=None, max_length=255)
     waive_fine: Optional[bool] = None
-    idempotency_key: Optional[str] = Field(default=None, max_length=64)
+    idempotency_key: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 class FeePaymentReversalIn(SafeFormModel):
     """Admin request to reverse a specific payment transaction."""

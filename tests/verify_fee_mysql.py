@@ -137,7 +137,20 @@ def run(socket):
                         range(2),
                     )
                 )
-            assert replies[0]["payment_id"] == replies[1]["payment_id"]
+            assert replies[0] == replies[1]
+            assert replies[0]["amount_paid"] == amount
+            path = "/fees/student-payments"
+            assert client.put(path, json={k:v for k,v in body.items() if k!="idempotency_key"}).status_code==422
+            for changed in ({"amount_paid":1},{"fee_type":"Transport"},{"period":"2026-05"},
+                            {"academic_year":"2027-2028"},{"payment_mode":"UPI"},{"remarks":"changed"},
+                            {"student_id":b if student==a else a},{"waive_fine":False},{"status":"Paid"},
+                            {"payment_date":"2026-04-09"}):
+                assert client.put(path,json=body|changed).status_code==409, changed
+            history=request("GET",f"{path}?student_id={student}&academic_year={year}")
+            assert len(history["allocations"])==1 and len(history["payments"])==1
+            if student==b:
+                assert history["summary"]["outstanding"]==500 and history["summary"]["advance_balance"]==0
+            assert request("PUT",path,body)==replies[0]
             summary = request("GET", "/fees/overview?academic_year=" + year)["summary"]
             row = request("GET", "/fees/payment-records?academic_year=" + year)[
                 "classes"
@@ -209,6 +222,22 @@ def run(socket):
             and state["payments"][0]["payment_date"] == "2026-04-10"
         )
         assert state["summary"]["paid_amount"] == 3000
+        # Concurrent use of one key for *different* students races different
+        # student locks. The school-wide unique index must roll back the loser.
+        collision = dict(academic_year=year, fee_type=tuition["name"], period="2026-06",
+                         status="Partial", amount_paid="1.01", idempotency_key="cross-owner")
+        with database.db_cursor() as (cur, _):
+            cur.execute("SELECT COUNT(*),SUM(amount_paid) FROM fee_payments")
+            count_before, cash_before = cur.fetchone()
+        with ThreadPoolExecutor(2) as pool:
+            statuses = list(pool.map(lambda sid: client.put(
+                "/fees/student-payments", json=collision | {"student_id": sid}
+            ).status_code, (a, b)))
+        assert sorted(statuses) == [200, 409]
+        with database.db_cursor() as (cur, _):
+            cur.execute("SELECT COUNT(*),SUM(amount_paid) FROM fee_payments")
+            from decimal import Decimal
+            assert cur.fetchone() == (count_before + 1, cash_before + Decimal("1.01"))
     print(f"MySQL reconciliation assertions passed in {name}.")
 
 

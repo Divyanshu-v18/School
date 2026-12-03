@@ -80,7 +80,7 @@ def apply(entries, cutoff):
             if not obligations:
                 raise ValueError("Unrecognized historical fee head")
             cur.execute(
-                "INSERT INTO fee_receipt_sources VALUES (%s,%s,%s,%s,%s)",
+                "INSERT INTO fee_receipt_sources(payment_id,student_id,academic_year,head_id,request_key) VALUES (%s,%s,%s,%s,%s)",
                 (pid, sid, year, head, token),
             )
             credit = p["amount_paid"]

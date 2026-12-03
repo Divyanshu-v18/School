@@ -40,7 +40,7 @@ def test_installment_accounting(payments, pending, overdue, fee_db, monkeypatch)
 def test_collection_role_restricted_to_collection(change):
     request = Request({"type": "http", "state": {"user": {"role": "staff"}}})
     fields = dict(student_id=1, fee_type="Tuition", academic_year="2026-2027",
-                  period="2026-04", status="Paid")
+                  period="2026-04", status="Paid", idempotency_key="restricted")
     with pytest.raises(HTTPException) as exc:
         fees.update_student_fee_payment(FeePaymentUpdate(**(fields | change)), request)
     assert exc.value.status_code == 403
@@ -140,7 +140,7 @@ def fee_db(monkeypatch):
         CREATE TABLE school_settings(setting_key TEXT PRIMARY KEY, setting_value TEXT);
         CREATE TABLE fee_structure(fee_id INTEGER, class_name TEXT, academic_year TEXT, fee_type TEXT, amount NUMERIC);
         CREATE TABLE fee_fine_waivers(student_id INTEGER, academic_year TEXT, fee_type TEXT, fee_period TEXT);
-        CREATE TABLE fee_receipt_sources(payment_id INTEGER PRIMARY KEY,student_id INTEGER,academic_year TEXT,head_id INTEGER,request_key TEXT);
+        CREATE TABLE fee_receipt_sources(payment_id INTEGER PRIMARY KEY,student_id INTEGER,academic_year TEXT,head_id INTEGER,request_key TEXT UNIQUE,request_fingerprint TEXT);
         CREATE TABLE fee_obligations(obligation_id INTEGER PRIMARY KEY,student_id INTEGER,academic_year TEXT,head_id INTEGER,period_key TEXT,class_key TEXT,effective_date DATE,deadline DATE,principal NUMERIC,late_fee NUMERIC);
         CREATE TABLE fee_allocations(allocation_id INTEGER PRIMARY KEY,payment_id INTEGER,obligation_id INTEGER,amount NUMERIC,kind TEXT,effective_date DATE,actor TEXT,reason TEXT,request_key TEXT,before_credit NUMERIC,before_due NUMERIC);
         CREATE TABLE fee_payments(payment_id INTEGER PRIMARY KEY, student_id INTEGER, student_name TEXT,
@@ -188,7 +188,7 @@ def test_payment_and_retry_persistence(fee_db):
     try:
         paid = fees.update_student_fee_payment(first)
         assert fees.update_student_fee_payment(first)["payment_id"] == paid["payment_id"]
-        second = FeePaymentUpdate(**(base | {"period": "2026-05"}), status="Paid")
+        second = FeePaymentUpdate(**(base | {"period": "2026-05"}), status="Paid",idempotency_key="qa-second")
         assert fees.update_student_fee_payment(second)["amount_paid"] == 50
         history = fees.get_student_payment_history(student_id=1, academic_year="2026-2027")
         assert len(history["payments"]) == 2
@@ -225,7 +225,7 @@ def test_advance_dates_and_fifo(fee_db,monkeypatch):
 def test_settled_price_preserved(fee_db,monkeypatch):
     monkeypatch.setattr(fees,"_today",lambda:date(2026,4,10))
     fees.update_student_fee_payment(FeePaymentUpdate(student_id=1,fee_type="Tuition",
-        academic_year="2026-2027",period="2026-04",status="Partial",amount_paid=250))
+        academic_year="2026-2027",period="2026-04",status="Partial",amount_paid=250,idempotency_key="price"))
     fee_db.execute("UPDATE fee_structure SET amount=125")
     result=fees.get_student_payment_history(1,"2026-2027")
     assert result["schedule"][0]["amount"]==100
@@ -254,3 +254,30 @@ def test_december_coverage_is_credit_until_january(fee_db, monkeypatch):
     january=history()["schedule"][9]
     assert january["payment_date"]==date(2026,12,31)
     assert january["settlement_dates"]==[date(2027,1,1)]
+
+
+def test_collection_rollback_reuses_same_intent(fee_db, monkeypatch):
+    payment = FeePaymentUpdate(student_id=1, academic_year="2026-2027", fee_type="Tuition",
+                               period="2026-04", status="Partial", amount_paid="250",
+                               remarks="Family payment", idempotency_key="after-rollback")
+    def reject_audit(*args):
+        raise RuntimeError("injected write failure")
+    with monkeypatch.context() as patch:
+        patch.setattr(fees, "_log_fee_audit", reject_audit)
+        with pytest.raises(RuntimeError, match="injected write failure"):
+            fees.update_student_fee_payment(payment)
+    for table in ("fee_payments", "fee_receipt_sources", "fee_allocations"):
+        assert fee_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+    receipt = fees.update_student_fee_payment(payment)
+    assert fees.update_student_fee_payment(payment) == receipt
+    with pytest.raises(HTTPException) as conflict:
+        fees.update_student_fee_payment(payment.model_copy(update={"student_name": "Changed payer"}))
+    assert conflict.value.status_code == 409
+    assert fee_db.execute("SELECT remarks FROM fee_payments").fetchone()[0] == "Family payment"
+
+
+@pytest.mark.parametrize("key", [None, "", "  "])
+def test_payment_key_required(key):
+    with pytest.raises(ValidationError):
+        FeePaymentUpdate(student_id=1, academic_year="2026-2027", fee_type="Tuition",
+                         period="2026-04", status="Paid", idempotency_key=key)

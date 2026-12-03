@@ -1,6 +1,8 @@
 """Fee configuration, collections and student-specific settlement."""
 
+import hashlib
 import json
+from mysql.connector.errors import IntegrityError
 import logging
 from decimal import Decimal
 from datetime import date, datetime, timedelta, timezone
@@ -761,6 +763,32 @@ def _set_waiver(cursor, student_id: int, academic_year: str, fee_type: str, peri
         )
 
 
+def _collection_fingerprint(data: FeePaymentUpdate) -> str:
+    payload = data.model_dump(exclude={"idempotency_key"})
+    payload["fee_type"] = data.fee_type.casefold()
+    payload["payment_mode"] = data.payment_mode or "Cash"
+    if data.amount_paid is not None:
+        payload["amount_paid"] = format(data.amount_paid, ".2f")
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _collection_receipt(cur, key, fingerprint):
+    cur.execute("""SELECT s.request_fingerprint,p.payment_id,p.student_id,p.amount_paid,
+                          p.payment_date,p.payment_mode,p.fee_type,p.fee_period,p.status
+                   FROM fee_receipt_sources s JOIN fee_payments p USING(payment_id)
+                   WHERE s.request_key=%s""", (key,))
+    receipt = cur.fetchone()
+    if receipt is None:
+        return None
+    stored = receipt.pop("request_fingerprint")
+    if stored is None:
+        raise HTTPException(409, "Historical receipt exists for this key. Verify it in payment history.")
+    if stored != fingerprint:
+        raise HTTPException(409, "Collection key already used for a different payment.")
+    return dict(receipt, message="Payment recorded.")
+
+
 @router.put("/fees/student-payments")
 def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
     year = _valid_year(data.academic_year)
@@ -779,6 +807,10 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
         raise HTTPException(422, "Future collection date is invalid.")
     with db_cursor(dictionary=True) as (cur, _):
         ledger.lock_student(cur, data.student_id)
+        fingerprint = _collection_fingerprint(data)
+        prior = _collection_receipt(cur, data.idempotency_key, fingerprint)
+        if prior is not None:
+            return prior
         state = _ledger(cur, data.student_id, year)
         if state["review_required"]:
             raise HTTPException(
@@ -796,32 +828,6 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
         )
         if target is None:
             raise HTTPException(400, "Invalid fee head or period.")
-        if data.idempotency_key:
-            cur.execute(
-                "SELECT payment_id FROM fee_receipt_sources WHERE student_id=%s AND academic_year=%s AND request_key=%s",
-                (data.student_id, year, data.idempotency_key),
-            )
-            prior = cur.fetchone()
-            if prior:
-                receipt = next(
-                    p
-                    for p in state["payments"]
-                    if p["payment_id"] == prior["payment_id"]
-                )
-                if (
-                    receipt["head_id"] != target["head_id"]
-                    or receipt["fee_period"] != period
-                    or receipt["payment_mode"] != (data.payment_mode or "Cash")
-                    or (data.payment_date and receipt["payment_date"] != day)
-                    or (
-                        data.amount_paid is not None
-                        and data.amount_paid != receipt["amount_paid"]
-                    )
-                ):
-                    raise HTTPException(
-                        409, "Collection key already used for a different payment."
-                    )
-                return dict(prior, message="Payment already recorded.")
         if data.waive_fine is True and target["paid_amount"] > target["principal"]:
             raise HTTPException(409, "A collected fine needs individual review.")
         if data.waive_fine is not None:
@@ -843,17 +849,6 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
         )
         if amount is None or amount <= 0:
             raise HTTPException(400, "Enter a positive amount.")
-        if not data.idempotency_key:
-            cur.execute(
-                """SELECT payment_id FROM fee_payments WHERE student_id=%s AND fee_type=%s
-                AND fee_period=%s AND amount_paid=%s AND status IN ('Paid','Partial')
-                AND created_at >= NOW() - INTERVAL 4 SECOND LIMIT 1""",
-                (data.student_id, target["fee_type"], period, amount),
-            )
-            if cur.fetchone():
-                raise HTTPException(
-                    409, "Duplicate collection. Reopen history before retrying."
-                )
         cur.execute(
             "SELECT full_name FROM student_details WHERE student_id=%s",
             (data.student_id,),
@@ -877,10 +872,16 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
             ),
         )
         pid = cur.lastrowid
-        cur.execute(
-            "INSERT INTO fee_receipt_sources(payment_id,student_id,academic_year,head_id,request_key) VALUES (%s,%s,%s,%s,%s)",
-            (pid, data.student_id, year, target["head_id"], data.idempotency_key),
-        )
+        try:
+            cur.execute(
+                """INSERT INTO fee_receipt_sources(payment_id,student_id,academic_year,head_id,request_key,request_fingerprint)
+                   VALUES (%s,%s,%s,%s,%s,%s)""",
+                (pid, data.student_id, year, target["head_id"], data.idempotency_key, fingerprint),
+            )
+        except IntegrityError as exc:
+            if exc.errno == 1062:
+                raise HTTPException(409, "Collection key already used for a different payment.") from exc
+            raise
         ledger.allocate(
             cur,
             _ledger(cur, data.student_id, year),
@@ -894,12 +895,7 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
             pid,
             {"student_id": data.student_id, "amount_paid": str(amount)},
         )
-        return dict(
-            payment_id=pid,
-            amount_paid=amount,
-            status=status,
-            message="Payment recorded.",
-        )
+        return _collection_receipt(cur, data.idempotency_key, fingerprint)
 
 
 @router.post("/fees/student-payments/{payment_id}/reverse")

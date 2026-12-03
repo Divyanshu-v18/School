@@ -1227,8 +1227,9 @@ CREATE TABLE `fee_receipt_sources` (
   `academic_year` char(9) NOT NULL,
   `head_id` int NOT NULL,
   `request_key` varchar(64) DEFAULT NULL,
+  `request_fingerprint` char(64) DEFAULT NULL,
   PRIMARY KEY (`payment_id`),
-  UNIQUE KEY `uq_fee_collection_retry` (`student_id`,`academic_year`,`request_key`),
+  UNIQUE KEY `uq_fee_collection_retry` (`request_key`),
   KEY `idx_fee_credit_owner` (`student_id`,`academic_year`,`head_id`),
   CONSTRAINT `fk_fee_receipt_source` FOREIGN KEY (`payment_id`) REFERENCES `fee_payments` (`payment_id`),
   CONSTRAINT `fk_fee_source_student` FOREIGN KEY (`student_id`) REFERENCES `student_details` (`student_id`)

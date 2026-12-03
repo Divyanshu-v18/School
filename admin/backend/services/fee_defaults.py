@@ -73,11 +73,18 @@ def initialize_heads(cur, year):
 def startup_defaults(cur):
     for query in (
         "SELECT allocation_id,before_credit,processed_at FROM fee_allocations LIMIT 0",
-        "SELECT payment_id,request_key FROM fee_receipt_sources LIMIT 0",
+        "SELECT payment_id,request_key,request_fingerprint FROM fee_receipt_sources LIMIT 0",
         "SELECT obligation_id,deadline,principal FROM fee_obligations LIMIT 0",
     ):
         cur.execute(query)
         cur.fetchall()
+    cur.execute("""SELECT column_name AS name FROM information_schema.statistics
+                   WHERE table_schema=DATABASE() AND table_name='fee_receipt_sources'
+                     AND index_name='uq_fee_collection_retry' AND non_unique=0
+                   ORDER BY seq_in_index""")
+    columns = [row["name"] if isinstance(row, dict) else row[0] for row in cur.fetchall()]
+    if columns != ["request_key"]:
+        raise ValueError("Apply the A06 payment key constraint before accepting collections.")
     cur.execute(
         "SELECT setting_value FROM school_settings WHERE setting_key='fee_heads'"
     )
