@@ -134,7 +134,11 @@ def get_dashboard_stats():
             )
             upcoming_events = cur_a.fetchall()
 
+        from routers.fees import get_fee_overview, _default_academic_year
+        fee_year=_default_academic_year()
+        fee_summary=get_fee_overview(fee_year)["summary"]
         return {
+            "fee_academic_year":fee_year, "fee_summary":fee_summary,
             "total_students": total_students,
             "total_teachers": total_teachers,
             "total_classes": total_classes,

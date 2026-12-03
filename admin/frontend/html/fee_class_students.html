@@ -32,11 +32,17 @@
                 </nav>
                 <div id="classStudentsError" class="overview-error" role="alert" hidden></div>
 
+                <div id="pendingCollection" class="overview-error" role="status" hidden>
+                    <span id="pendingCollectionMessage"></span>
+                    <button type="button" class="view-students-btn" id="retryCollection">Retry same payment</button>
+                    <button type="button" class="cancel-dialog" id="resolveCollection" hidden>Resolve after checking history</button>
+                </div>
+
                 <!-- View 1: students of the class -->
                 <div id="studentListView">
                     <button class="back-to-records" type="button" id="backToPaymentRecords">← Back to Payment Records</button>
                     <div class="class-students-heading"><div><h2 id="classStudentsTitle">Class Students</h2><p id="classStudentsSubtitle">Loading students…</p></div><span class="class-students-year" id="classStudentsYear"></span></div>
-                    <div class="payment-table-wrap"><table class="payment-table class-students-table"><thead><tr><th>Roll No.</th><th>Student Name</th><th>Class</th><th>Section</th><th>Total Fee</th><th>Paid</th><th>Pending</th><th>Action</th></tr></thead><tbody id="classStudentsBody"><tr><td colspan="8">Loading students…</td></tr></tbody></table></div>
+                    <div class="payment-table-wrap"><table class="payment-table class-students-table"><thead><tr><th>Roll No.</th><th>Student Name</th><th>Class</th><th>Section</th><th>Total fee</th><th>Due to date</th><th>Received</th><th>Settled</th><th>Advance</th><th>Outstanding</th><th>Overdue</th><th>Annual pending</th><th>Action</th></tr></thead><tbody id="classStudentsBody"><tr><td colspan="8">Loading students…</td></tr></tbody></table></div>
                 </div>
 
                 <!-- View 2: payment history of one student -->
@@ -50,7 +56,7 @@
                     <div class="fee-stats-grid payment-stats">
                         <article class="fee-stat-card"><span>Total fee</span><strong id="studentTotalFee">₹0</strong><small>Set in Fee Structure for this class</small></article>
                         <article class="fee-stat-card"><span>Paid</span><strong id="studentPaidFee">₹0</strong><small>Payments marked Paid</small></article>
-                        <article class="fee-stat-card"><span>Pending</span><strong id="studentPendingFee">₹0</strong><small>Total fee minus paid</small></article>
+                        <article class="fee-stat-card"><span>Pending</span><strong id="studentPendingFee">₹0</strong><small>Uncovered annual obligations</small></article>
                     </div>
                     <h3 class="history-section-title">Monthly fee schedule</h3>
                     <p class="history-section-note">One row per month of the academic year. Use Update to record whether a month was paid, how, and when.</p>
@@ -89,8 +95,8 @@
                 <ul id="dialogTxnList" style="list-style:none;padding:0;margin:0;font-size:12px;max-height:80px;overflow-y:auto;border:1px solid #e2e6dc;border-radius:4px;padding:4px 8px;background:#fafbf9;"></ul>
             </div>
             <div id="paymentDialogError" class="overview-error" role="alert" hidden></div>
-            <div><label>Status<select id="paymentStatus"><option value="Paid">Paid in full</option><option value="Partial">Partially paid</option><option value="Pending">Not paid (pending / reverse)</option></select></label></div>
-            <div id="paymentAmountRow" hidden><label>Amount received (₹)<input type="number" id="paymentAmount" min="1" step="0.01"></label></div>
+            <div><label>Status<select id="paymentStatus"><option value="Paid">Paid in full</option><option value="Partial">Enter amount (partial or advance)</option></select></label></div>
+            <div id="paymentAmountRow" hidden><label>Amount received (₹)<input type="number" id="paymentAmount" min="0.01" step="0.01"></label></div>
             <div id="paymentDetailRows" class="dialog-stack">
                 <label>Payment date<input type="date" id="paymentDate"></label>
                 <label>Payment mode<select id="paymentMode"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Online">Online</option><option value="Cheque">Cheque</option></select></label>

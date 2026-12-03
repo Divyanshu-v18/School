@@ -38,6 +38,7 @@ ROLE_PERMISSIONS = {
     ("GET", "/settings/classes"),
 
     # Fees - Read access
+    ("GET", "/fees/advances"),
     ("GET", "/fees/overview"),
     ("GET", "/fees/heads"),
     ("GET", "/fees/structures"),

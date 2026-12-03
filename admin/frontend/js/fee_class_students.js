@@ -216,9 +216,37 @@
         field("paymentAmount").required = status === "Partial";
     }
 
+    let collecting = false;
+    function storageKey() {
+        const user = window.getAdminSession()?.user;
+        if (!user?.username) throw new Error("Sign in again to recover your payment draft.");
+        return "fee-collection-pending:" + user.username;
+    }
+
+    function pendingCollection() {
+        return JSON.parse(sessionStorage.getItem(storageKey()) || "null");
+    }
+
+    function renderPending(message) {
+        const pending = pendingCollection();
+        field("pendingCollection").hidden = !pending;
+        if (pending) {
+            field("pendingCollectionMessage").textContent = message ||
+                `Verify or retry the payment for student #${pending.student_id}, ${pending.fee_type}, ${pending.period} (${pending.academic_year}).`;
+        }
+    }
+
     function openPaymentDialog(info) {
+        if (collecting) return;
+        try {
+            if (pendingCollection()) {
+                renderPending();
+                field("retryCollection").focus();
+                return;
+            }
+        } catch (error) { showError(error.message); return; }
         editing = info;
-        editing.idempotencyKey = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+        editing.idempotencyKey = crypto.randomUUID();
         dialogError.hidden = true;
         field("paymentDialogTitle").textContent = `Record payment · ${info.label}`;
         field("paymentDialogInfo").textContent = `${info.feeType} (${info.label})`;
@@ -241,10 +269,9 @@
 
         function syncBreakdown() {
             const isWaived = isMonthly && waiveCheckbox.checked;
-            const appliedFine = isWaived ? 0 : Number(info.fine || 0);
             const waivedAmount = isWaived ? Number(info.fine > 0 ? info.fine : lateFee) : 0;
-            const curTotalDue = baseAmount + appliedFine;
-            const curRemaining = Math.max(curTotalDue - previouslyPaid - advance, 0);
+            const curTotalDue = isWaived ? baseAmount : info.due;
+            const curRemaining = Number(isWaived ? info.collectibleIfWaived : info.collectible);
 
             field("dialogBaseFee").textContent = money(baseAmount);
 
@@ -279,7 +306,7 @@
             if (field("paymentStatus").value === "Partial") {
                 field("paymentAmount").value = curRemaining > 0 ? curRemaining : "";
             }
-            field("paymentAmount").max = String(curTotalDue);
+            field("paymentAmount").removeAttribute("max");
         }
 
         waiveCheckbox.onchange = syncBreakdown;
@@ -289,7 +316,7 @@
         const txnsList = field("dialogTxnList");
         txnsList.replaceChildren();
         const periodPayments = (latestPaymentData?.payments || []).filter(
-            p => (p.fee_period === info.period || p.month === info.label) && p.fee_type === info.feeType
+            p => (p.fee_period === info.period || p.month === info.label) && (p.head_id ? p.head_id === info.headId : p.fee_type === info.feeType)
         );
         if (periodPayments.length > 0) {
             txnsBox.hidden = false;
@@ -307,7 +334,7 @@
             txnsBox.hidden = true;
         }
 
-        const initialRemaining = info.remainingBalance !== undefined ? Number(info.remainingBalance) : Math.max(Number(info.due || 0) - previouslyPaid, 0);
+        const initialRemaining = Number(info.collectible);
         if (initialRemaining <= 0 && previouslyPaid > 0) {
             field("paymentStatus").value = "Paid";
         } else if (previouslyPaid > 0) {
@@ -328,44 +355,92 @@
     field("paymentCancel").addEventListener("click", () => dialog.close());
     field("paymentDialogClose").addEventListener("click", () => dialog.close());
 
-    form.addEventListener("submit", async event => {
-        event.preventDefault();
-        if (!editing || !currentStudent) return;
-        const status = field("paymentStatus").value;
-        const isMonthly = Boolean(editing.period && editing.period !== "ALL" && !editing.period.startsWith("ALL"));
-        const body = {
-            academic_year: currentYear,
-            student_id: Number(currentStudent.student_id),
-            student_name: currentStudent.full_name || null,
-            fee_type: editing.feeType,
-            period: editing.period,
-            status,
-            amount_paid: status === "Partial" ? Number(field("paymentAmount").value) : null,
-            payment_date: status === "Pending" ? null : field("paymentDate").value || null,
-            payment_mode: status === "Pending" ? null : field("paymentMode").value,
-            remarks: status === "Pending" ? null : field("paymentRemarks").value.trim() || null,
-            idempotency_key: editing.idempotencyKey,
-            waive_fine: (isMonthly && !field("dialogWaiverSection").hidden) ? field("dialogWaiveFine").checked : null,
-        };
+    async function sendCollection(buildRequest) {
+        if (collecting) return;
+        collecting = true;
         const saveButton = field("paymentSave");
         saveButton.disabled = true;
-        saveButton.textContent = "Saving…";
+        saveButton.textContent = "Processing…";
+        field("retryCollection").disabled = true;
+        field("retryCollection").textContent = "Processing…";
+        field("resolveCollection").disabled = true;
+        let saved = false;
         try {
+            const key = storageKey();
+            const body = pendingCollection() || buildRequest();
+            sessionStorage.setItem(key, JSON.stringify(body));
+            saved = true;
             const response = await window.authenticatedFetch("/fees/student-payments", {
-                method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+                method: "PUT", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body), signal: AbortSignal.timeout(30000),
             });
             const data = await response.json();
-            if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Please check the entered values.");
+            if (!response.ok) {
+                if ([400, 404, 422].includes(response.status)) {
+                    sessionStorage.removeItem(key);
+                    saved = false;
+                    renderPending();
+                }
+                if (response.status === 409) field("resolveCollection").hidden = false;
+                throw new Error(typeof data.detail === "string" ? data.detail : "Check the payment details.");
+            }
+            if (!data.payment_id) throw new Error("Receipt confirmation was incomplete.");
+            sessionStorage.removeItem(key);
+            saved = false;
+            renderPending();
+            field("resolveCollection").hidden = true;
             dialog.close();
             listDirty = true;
             notifyFeesUpdated();
-            await loadStudentDetail();
+            if (currentStudent) await loadStudentDetail(); else await loadStudents();
         } catch (error) {
-            dialogError.textContent = error.message; dialogError.hidden = false;
+            if (saved) {
+                dialog.close();
+                if (!window.getAdminSession()) return;
+                renderPending("Payment outcome requires confirmation. " + error.message + " Retry the saved payment.");
+            } else if (dialog.open) {
+                dialogError.textContent = error.message; dialogError.hidden = false;
+            } else showError(error.message);
         } finally {
+            collecting = false;
             saveButton.disabled = false;
             saveButton.textContent = "Save";
+            field("retryCollection").disabled = false;
+            field("retryCollection").textContent = "Retry same payment";
+            field("resolveCollection").disabled = false;
         }
+    }
+
+    field("retryCollection").onclick = () => sendCollection(() => { throw new Error("No saved payment."); });
+    field("resolveCollection").onclick = () => {
+        if (collecting || !confirm("Have you checked payment history and confirmed the outcome of this collection?")) return;
+        sessionStorage.removeItem(storageKey());
+        field("resolveCollection").hidden = true;
+        renderPending();
+    };
+
+    form.addEventListener("submit", event => {
+        event.preventDefault();
+        if (!dialog.open || !editing || !currentStudent) return;
+        sendCollection(() => {
+            const status = field("paymentStatus").value;
+            const isMonthly = Boolean(editing.period && editing.period !== "ALL" && !editing.period.startsWith("ALL"));
+            const body = {
+                academic_year: currentYear,
+                student_id: Number(currentStudent.student_id),
+                student_name: currentStudent.full_name || null,
+                fee_type: editing.feeType,
+                period: editing.period,
+                status,
+                amount_paid: status === "Partial" ? field("paymentAmount").value : null,
+                payment_date: status === "Pending" ? null : field("paymentDate").value || null,
+                payment_mode: status === "Pending" ? null : field("paymentMode").value,
+                remarks: status === "Pending" ? null : field("paymentRemarks").value.trim() || null,
+                idempotency_key: editing.idempotencyKey,
+                waive_fine: (isMonthly && !field("dialogWaiverSection").hidden) ? field("dialogWaiveFine").checked : null,
+            };
+            return body;
+        });
     });
 
     function updateButton(info) {
@@ -377,8 +452,7 @@
     }
 
     function displayRemarks(value) {
-        // The backend currently keeps actor and idempotency markers in the
-        // remarks field for duplicate detection/audit context. They are
+        // Older receipts may contain actor and idempotency markers. They are
         // internal metadata, not an administrator-entered receipt remark.
         // Preserve the stored value and any meaningful text (including a
         // reversal annotation), but do not expose those markers in the UI.
@@ -508,7 +582,7 @@
             });
             row.appendChild(updateButton({
                 label: item.period,
-                feeType: item.fee_type,
+                feeType: item.fee_type, headId: item.head_id,
                 period: item.period_key,
                 baseAmount: item.amount,
                 lateFee: item.late_fee,
@@ -517,7 +591,8 @@
                 due: item.total_due,
                 status: item.status,
                 paid: item.paid_amount,
-                remainingBalance: item.remaining_balance,
+                collectible: item.collectible,
+                collectibleIfWaived: item.collectible_if_waived,
                 advanceApplied: item.advance_applied,
                 paymentDate: item.payment_date,
                 mode: item.payment_mode,
@@ -548,13 +623,14 @@
             });
             row.appendChild(updateButton({
                 label: fee.fee_type,
-                feeType: fee.fee_type,
-                period: fee.period_key,
+                feeType: fee.fee_type, headId: fee.head_id,
+                period: "ALL",
                 baseAmount: fee.total_amount,
                 due: fee.total_due,
                 status: fee.status,
                 paid: fee.paid_amount,
-                remainingBalance: fee.remaining_balance,
+                collectible: fee.collectible,
+                collectibleIfWaived: fee.collectible_if_waived,
                 paymentDate: fee.payment_date,
                 mode: fee.payment_mode,
                 remarks: fee.remarks
@@ -650,7 +726,7 @@
             const roll = rollOf(student);
             const row = document.createElement("tr");
             [roll, student.full_name, classLabel(normalize(student.class)), student.section || "—",
-             money(fee.total_fee), money(fee.paid_amount), money(fee.pending_amount)].forEach(value => {
+             money(fee.total_fee), money(fee.due_to_date), money(fee.received_amount), money(fee.paid_amount), money(fee.advance_balance), money(fee.outstanding), money(fee.overdue_amount), money(fee.pending_amount)].forEach(value => {
                 const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
             });
             const action = document.createElement("td"); const button = document.createElement("button");
@@ -684,4 +760,7 @@
     }
 
     loadStudents();
+    if (window.getAdminSession()) {
+        try { renderPending(); } catch (error) { showError(error.message); }
+    }
 })();

@@ -717,3 +717,24 @@
 .students-toolbar .cancel-dialog { height: 40px; padding: 0 14px; }
 .students-toolbar [hidden] { display: none; }
 .overdue-note { display: block; margin-top: 2px; color: #b5483f; font-size: 12px; font-weight: 600; }
+
+#panelAdvances .students-toolbar, #advanceContent {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .65rem;
+}
+#advanceDialog {
+    color: inherit;
+    border: 1px solid #a7b19b;
+    border-radius: .75rem;
+    padding: 1.25rem;
+    max-width: min(42rem, 90vw);
+    max-height: 80vh;
+    overflow: auto;
+}
+#advanceContent { flex-direction: column; }
+#advanceBody button, #advanceDialog button, #panelAdvances > button {
+    padding: .4rem .7rem;
+    cursor: pointer;
+    color: #405334;
+}

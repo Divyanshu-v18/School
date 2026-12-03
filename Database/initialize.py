@@ -1,6 +1,7 @@
 """Create a new local MySQL database from the consolidated dump's table definitions."""
 
 import argparse
+import sys
 from getpass import getpass
 from pathlib import Path
 import re
@@ -66,6 +67,10 @@ def main():
         db.database = args.database
         for ddl in tables.values():
             cur.execute(ddl)
+        sys.path.insert(0, str(SCHEMA.parents[1] / "admin/backend"))
+        from services.fee_defaults import startup_defaults
+        startup_defaults(cur)
+        db.commit()
         print(f"Initialized {args.database} with {len(tables)} tables.")
 
 

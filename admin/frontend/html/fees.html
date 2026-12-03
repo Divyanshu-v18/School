@@ -36,19 +36,21 @@
                     <button class="tab-btn" id="tabPayments" type="button" aria-controls="panelPayments" aria-selected="false">Payment Records</button>
                     <button class="tab-btn" id="tabStructure" type="button" aria-controls="panelStructure" aria-selected="false">Fee Structure</button>
                     <button class="tab-btn" id="tabHeads" type="button" aria-controls="panelHeads" aria-selected="false">Fee Head</button>
+                    <button class="tab-btn" id="tabAdvances" type="button" aria-controls="panelAdvances">Advance Payment</button>
                 </nav>
 
                 <div id="overviewError" class="overview-error" role="alert" hidden></div>
                 <section class="overview-panel" id="panelOverview" aria-label="Fee overview">
                     <div class="fee-stats-grid">
                         <article class="fee-stat-card"><span>Total collection</span><strong id="totalCollected">₹0</strong><small>Paid receipts this academic year</small></article>
-                        <article class="fee-stat-card"><span>Outstanding amount</span><strong id="outstandingAmount">₹0</strong><small>Pending and partial payment rows</small></article>
+                        <article class="fee-stat-card"><span>Outstanding amount</span><strong id="outstandingAmount">₹0</strong><small>Unsettled fees through the current month</small></article>
+                        <article class="fee-stat-card"><span>Available advance</span><strong id="overviewAdvance">₹0</strong></article>
                         <article class="fee-stat-card"><span>Total transactions</span><strong id="totalTransactions">0</strong><small>Completed payments recorded</small></article>
                     </div>
 
                     <div class="overview-grid">
                         <article class="chart-card"><div class="card-heading"><div><h3>Collection trend</h3><p>Monthly paid receipts</p></div><strong id="billedAmount">₹0 billed</strong></div><div id="collectionChart" class="bar-chart" aria-label="Monthly collection chart"></div></article>
-                        <article class="chart-card"><div class="card-heading"><div><h3>Payment status</h3><p>Payment rows by status</p></div></div><div class="status-chart"><div class="donut" id="statusDonut"><span id="statusTotal">0</span><small>records</small></div><ul id="statusLegend" class="status-legend"></ul></div></article>
+                        <article class="chart-card"><div class="card-heading"><div><h3>Receipt status</h3><p>Payment rows by status</p></div></div><div class="status-chart"><div class="donut" id="statusDonut"><span id="statusTotal">0</span><small>records</small></div><ul id="statusLegend" class="status-legend"></ul></div></article>
                     </div>
                 </section>
 
@@ -61,7 +63,7 @@
                         <span id="studentsCount"></span>
                     </div>
                     <div class="payment-table-wrap"><table class="payment-table students-fee-table">
-                        <thead><tr><th>Roll No.</th><th>Student Name</th><th>Class</th><th>Section</th><th>Total Fee</th><th>Paid</th><th>Pending</th><th>Action</th></tr></thead>
+                        <thead><tr><th>Roll No.</th><th>Student Name</th><th>Class</th><th>Section</th><th>Total fee</th><th>Due to date</th><th>Received</th><th>Settled</th><th>Advance</th><th>Outstanding</th><th>Overdue</th><th>Annual pending</th><th>Action</th></tr></thead>
                         <tbody id="studentsTabBody"></tbody>
                     </table></div>
                 </section>
@@ -69,12 +71,12 @@
                 <section class="payment-records-panel" id="panelPayments" aria-label="Payment records" hidden>
                     <div class="payment-records-heading"><div><h3>Class payment records</h3><p>Fee totals and collection progress for every class.</p></div></div>
                     <div class="fee-stats-grid payment-stats">
-                        <article class="fee-stat-card"><span>Revenue</span><strong id="paymentRevenue">₹0</strong><small>Total fee set for enrolled students</small></article>
+                        <article class="fee-stat-card"><span>Annual fees</span><strong id="paymentRevenue">₹0</strong><small>Total fee set for enrolled students</small></article>
                         <article class="fee-stat-card"><span>Total collected</span><strong id="paymentCollected">₹0</strong><small>Paid receipts this academic year</small></article>
                         <article class="fee-stat-card"><span>Total transactions</span><strong id="paymentTransactions">0</strong><small>Completed payments recorded</small></article>
                     </div>
                     <div id="paymentRecordsError" class="overview-error" role="alert" hidden></div>
-                    <div class="payment-table-wrap"><table class="payment-table"><thead><tr><th>Class</th><th>Total Students</th><th>Total Fee</th><th>Received Amount</th><th>Remaining Amount</th><th>Action</th></tr></thead><tbody id="paymentRecordsBody"><tr><td colspan="6">Loading payment records…</td></tr></tbody></table></div>
+                    <div class="payment-table-wrap"><table class="payment-table"><thead><tr><th>Class</th><th>Total Students</th><th>Total Fee</th><th>Received Amount</th><th>Due to date</th><th>Settled</th><th>Advance</th><th>Annual pending</th><th>Outstanding</th><th>Overdue</th><th>Action</th></tr></thead><tbody id="paymentRecordsBody"><tr><td colspan="6">Loading payment records…</td></tr></tbody></table></div>
                 </section>
 
                 <section class="fee-structure-panel" id="panelStructure" aria-label="Fee structure" hidden>
@@ -83,6 +85,17 @@
                     <div class="structure-table-wrap"><table class="structure-table"><thead id="structureTableHead"></thead><tbody id="structureTableBody"></tbody></table></div>
                 </section>
 
+                <section id="panelAdvances" hidden>
+                    <h3>Advance Payment</h3><p id="advanceScope"></p>
+                    <div class="fee-stats-grid" id="advanceStats"></div>
+                    <div class="students-toolbar"><input id="advanceSearch" type="search" placeholder="Student or admission number" aria-label="Search advances">
+                    <select id="advanceClass" aria-label="Class"></select><select id="advanceSection" aria-label="Section"></select><select id="advanceHead" aria-label="Fee head"></select></div>
+                    <p role="status" id="advanceMessage"></p><div class="payment-table-wrap"><table class="payment-table"><thead><tr>
+                    <th>Admission No.</th><th>Student</th><th>Class</th><th>Section</th><th>Source fee head</th><th>Advance received</th><th>Utilized</th><th>Available</th><th>Last payment</th><th>Actions</th>
+                    </tr></thead><tbody id="advanceBody"></tbody></table></div>
+                    <button type="button" id="advancePrev">Previous</button> <button type="button" id="advanceNext">Next</button>
+                    <dialog id="advanceDialog"><h3 id="advanceTitle"></h3><div id="advanceContent"></div><button type="button" id="advanceClose">Close</button></dialog>
+                </section>
                 <section class="fee-heads-panel" id="panelHeads" aria-label="Fee heads" hidden>
                     <div class="structure-toolbar"><div><h3>Fee heads</h3><p>Create the fee types used in the fee structure.</p></div><button type="button" class="save-structure-btn" id="addFeeHeadBtn">+ Add Fee Head</button></div>
                     <div id="feeHeadsError" class="overview-error" role="alert" hidden></div>
@@ -96,6 +109,7 @@
     <script src="../js/sidebar.js"></script>
     <script src="../js/script.js"></script>
     <script src="../js/fees_students.js"></script>
+    <script src="../js/advances.js"></script>
     <script src="../js/fees.js"></script>
 </body>
 </html>
