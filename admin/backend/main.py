@@ -61,6 +61,17 @@ if _ENV_FILE.is_file():
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Provision the configured admin before serving requests."""
+    from services.fee_defaults import startup_defaults
+    from database import db_cursor
+    def prepare_fees():
+        try:
+            with db_cursor() as (cursor, _):
+                startup_defaults(cursor)
+        except Exception as exc:
+            raise RuntimeError("Fee schema or head mapping is not ready. See Database/README.md.") from exc
+    await run_in_threadpool(prepare_fees)
+    from routers.fees import reconcile
+    await run_in_threadpool(reconcile)
     await run_in_threadpool(provision_configured_admin)
     yield
 

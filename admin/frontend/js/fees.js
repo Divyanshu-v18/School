@@ -76,6 +76,8 @@
         document.getElementById("outstandingAmount").textContent = money(summary.outstanding);
         document.getElementById("totalTransactions").textContent = Number(summary.transactions || 0).toLocaleString("en-IN");
         document.getElementById("billedAmount").textContent = `${money(summary.billed)} billed`;
+        document.getElementById("overviewAdvance").textContent = money(summary.advance_balance);
+        if (data.review_required) { errorBox.hidden = false; errorBox.textContent = "Historical receipts await review. Settlement totals are provisional."; }
         renderBars(data.monthly_collections || []);
         renderStatuses(data.payment_statuses || {});
     }
@@ -104,7 +106,7 @@
         body.replaceChildren();
         (data.classes || []).forEach(record => {
             const row = document.createElement("tr");
-            [record.class_name, record.total_students, money(record.total_fee), money(record.received_amount), money(record.remaining_amount)].forEach(value => {
+            [record.class_name, record.total_students, money(record.total_fee), money(record.received_amount), money(record.due_to_date), money(record.paid_amount), money(record.advance_balance), money(record.remaining_amount), money(record.outstanding), money(record.overdue_amount)].forEach(value => {
                 const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
             });
             const action = document.createElement("td");
@@ -161,6 +163,7 @@
             document.getElementById("feeHeadDueDay").value = head.due_day || "";
             document.getElementById("feeHeadDescription").value = head.description || "";
         }
+        for (const id of ["feeHeadFrequency","feeHeadDueDay","feeHeadDescription"]) document.getElementById(id).disabled = Boolean(head?.system_code);
         feeHeadDialog.showModal();
     }
 
@@ -172,10 +175,11 @@
         }
         feeHeads.forEach(head => {
             const row = document.createElement("tr");
-            [head.name, FREQUENCIES[head.frequency]?.[0] || head.frequency, head.due_day ? `${head.due_day}th of month` : "—", head.description || "—"].forEach(value => { const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell); });
+            [head.name, head.system_code === "ADVANCE_PAYMENT" ? "Non-billable category" : FREQUENCIES[head.frequency]?.[0] || head.frequency, head.due_day ? `${head.due_day}th of month` : "—", head.description || "—"].forEach(value => { const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell); });
             const actions = document.createElement("td");
             const edit = document.createElement("button"); edit.type = "button"; edit.className = "head-action-btn"; edit.textContent = "Edit"; edit.addEventListener("click", () => openFeeHeadDialog(head));
-            const remove = document.createElement("button"); remove.type = "button"; remove.className = "head-action-btn delete-head-btn"; remove.textContent = "Delete"; remove.addEventListener("click", async () => {
+            if (head.system_code) { const badge = document.createElement("small"); badge.textContent = " System/Protected"; row.firstChild.append(badge); }
+            const remove = document.createElement("button"); remove.disabled = Boolean(head.system_code); remove.type = "button"; remove.className = "head-action-btn delete-head-btn"; remove.textContent = "Delete"; remove.addEventListener("click", async () => {
                 if (!window.confirm(`Delete ${head.name}? Its fee-structure amounts will also be removed.`)) return;
                 try { await feeRequest(`/fees/heads/${encodeURIComponent(head.head_id)}?academic_year=${encodeURIComponent(yearSelect.value)}`, { method: "DELETE" }); await loadFeeHeads(); renderFeeHeads(); } catch (error) { alert(error.message); }
             });
@@ -195,12 +199,12 @@
         if (!feeHeads.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.textContent = "Add a fee head first, then set class-wise amounts here."; row.appendChild(cell); body.appendChild(row); return; }
         const headerRow = document.createElement("tr");
         const classHeader = document.createElement("th"); classHeader.textContent = "Class"; headerRow.appendChild(classHeader);
-        feeHeads.forEach(feeHead => { const cell = document.createElement("th"); cell.textContent = feeHead.name; const sub = document.createElement("small"); sub.textContent = FREQUENCIES[feeHead.frequency]?.[0] || feeHead.frequency; cell.appendChild(sub); headerRow.appendChild(cell); });
+        feeHeads.filter(h => h.system_code !== "ADVANCE_PAYMENT").forEach(feeHead => { const cell = document.createElement("th"); cell.textContent = feeHead.name; const sub = document.createElement("small"); sub.textContent = FREQUENCIES[feeHead.frequency]?.[0] || feeHead.frequency; cell.appendChild(sub); headerRow.appendChild(cell); });
         const totalHeader = document.createElement("th"); totalHeader.textContent = "Yearly Total"; headerRow.appendChild(totalHeader); head.appendChild(headerRow);
         const fillRow = document.createElement("tr"); fillRow.className = "set-all-row"; const fillTitle = document.createElement("td"); fillTitle.textContent = "Set for all classes"; fillRow.appendChild(fillTitle);
-        feeHeads.forEach(feeHead => { const cell = document.createElement("td"); const input = document.createElement("input"); input.type = "number"; input.min = "0"; input.step = "0.01"; input.placeholder = "₹"; const apply = document.createElement("button"); apply.type = "button"; apply.textContent = "↓"; apply.title = "Apply to all classes"; apply.addEventListener("click", () => { if (input.value === "") return; body.querySelectorAll(`input[data-head-id="${feeHead.head_id}"]`).forEach(field => { field.value = input.value; updateStructureTotal(field.closest("tr")); }); }); cell.append(input, apply); fillRow.appendChild(cell); });
+        feeHeads.filter(h => h.system_code !== "ADVANCE_PAYMENT").forEach(feeHead => { const cell = document.createElement("td"); const input = document.createElement("input"); input.type = "number"; input.min = "0"; input.step = "0.01"; input.placeholder = "₹"; const apply = document.createElement("button"); apply.type = "button"; apply.textContent = "↓"; apply.title = "Apply to all classes"; apply.addEventListener("click", () => { if (input.value === "") return; body.querySelectorAll(`input[data-head-id="${feeHead.head_id}"]`).forEach(field => { field.value = input.value; updateStructureTotal(field.closest("tr")); }); }); cell.append(input, apply); fillRow.appendChild(cell); });
         fillRow.appendChild(document.createElement("td")); body.appendChild(fillRow);
-        CLASSES.forEach(([className, label]) => { const row = document.createElement("tr"); row.dataset.className = className; const name = document.createElement("td"); name.textContent = label; row.appendChild(name); feeHeads.forEach(feeHead => { const cell = document.createElement("td"); const input = document.createElement("input"); input.type = "number"; input.min = "0"; input.step = "0.01"; input.value = lookupAmount(className, feeHead.head_id); input.dataset.headId = feeHead.head_id; input.addEventListener("input", () => updateStructureTotal(row)); cell.appendChild(input); row.appendChild(cell); }); const total = document.createElement("td"); total.className = "structure-row-total"; row.appendChild(total); updateStructureTotal(row); body.appendChild(row); });
+        CLASSES.forEach(([className, label]) => { const row = document.createElement("tr"); row.dataset.className = className; const name = document.createElement("td"); name.textContent = label; row.appendChild(name); feeHeads.filter(h => h.system_code !== "ADVANCE_PAYMENT").forEach(feeHead => { const cell = document.createElement("td"); const input = document.createElement("input"); input.type = "number"; input.min = "0"; input.step = "0.01"; input.value = lookupAmount(className, feeHead.head_id); input.dataset.headId = feeHead.head_id; input.addEventListener("input", () => updateStructureTotal(row)); cell.appendChild(input); row.appendChild(cell); }); const total = document.createElement("td"); total.className = "structure-row-total"; row.appendChild(total); updateStructureTotal(row); body.appendChild(row); });
     }
 
     function updateStructureTotal(row) {
@@ -218,9 +222,10 @@
     }
 
     function activateTab(tab) {
-        const panels = { overview: overviewPanel, students: studentsPanel, payments: paymentsPanel, structure: structurePanel, heads: headsPanel };
-        const tabs = { overview: overviewTab, students: studentsTab, payments: paymentsTab, structure: structureTab, heads: headsTab };
+        const panels = { overview: overviewPanel, students: studentsPanel, payments: paymentsPanel, structure: structurePanel, advances: document.getElementById("panelAdvances"), heads: headsPanel };
+        const tabs = { overview: overviewTab, students: studentsTab, payments: paymentsTab, structure: structureTab, advances: document.getElementById("tabAdvances"), heads: headsTab };
         Object.entries(panels).forEach(([name, panel]) => { panel.hidden = name !== tab; tabs[name].classList.toggle("active", name === tab); tabs[name].setAttribute("aria-selected", String(name === tab)); });
+        if (tab === "advances") window.loadAdvances(yearSelect.value);
         if (tab === "payments") loadPaymentRecords();
         if (tab === "students") {
             if (typeof window.loadFeeStudents === "function") {
@@ -236,11 +241,12 @@
     }
 
     populateYears();
-    yearSelect.addEventListener("change", () => { localStorage.setItem("school_academic_year", yearSelect.value); loadOverview(); if (!paymentsPanel.hidden) loadPaymentRecords(); if (!structurePanel.hidden) showStructure(); if (!headsPanel.hidden) showHeads(); if (!studentsPanel.hidden) window.loadFeeStudents?.(yearSelect.value);});
+    yearSelect.addEventListener("change", () => { localStorage.setItem("school_academic_year", yearSelect.value); loadOverview(); if (!paymentsPanel.hidden) loadPaymentRecords(); if (!structurePanel.hidden) showStructure(); if (!headsPanel.hidden) showHeads(); if (!document.getElementById("panelAdvances").hidden) { document.getElementById("advanceDialog").close(); window.loadAdvances(yearSelect.value); } if (!studentsPanel.hidden) window.loadFeeStudents?.(yearSelect.value);});
     overviewTab.addEventListener("click", () => activateTab("overview"));
     studentsTab.addEventListener("click", () => activateTab("students"));
     paymentsTab.addEventListener("click", () => activateTab("payments"));
     structureTab.addEventListener("click", () => activateTab("structure"));
+    document.getElementById("tabAdvances").onclick = () => activateTab("advances");
     headsTab.addEventListener("click", () => activateTab("heads"));
     document.getElementById("addFeeHeadBtn").addEventListener("click", () => openFeeHeadDialog());
     document.getElementById("closeFeeHeadDialog").addEventListener("click", () => feeHeadDialog.close());
@@ -258,14 +264,14 @@
     document.getElementById("saveStructureBtn").addEventListener("click", async () => {
         const items = [];
         document.querySelectorAll("#structureTableBody tr[data-class-name]").forEach(row => {
-            feeHeads.forEach(feeHead => { const field = row.querySelector(`input[data-head-id="${feeHead.head_id}"]`); items.push({ class_name: row.dataset.className, head_id: feeHead.head_id, amount: field.value === "" ? null : Number(field.value) }); });
+            feeHeads.filter(h => h.system_code !== "ADVANCE_PAYMENT").forEach(feeHead => { const field = row.querySelector(`input[data-head-id="${feeHead.head_id}"]`); items.push({ class_name: row.dataset.className, head_id: feeHead.head_id, amount: field.value === "" ? null : Number(field.value) }); });
         });
         if (!items.length) return;
         try { await feeRequest("/fees/structures/bulk", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ academic_year: yearSelect.value, items }) }); await showStructure(); alert("Fee structure saved."); } catch (error) { alert(error.message); }
     });
         const initialTab = new URLSearchParams(window.location.search).get("tab");
     loadClasses().then(() => {
-        if (["students", "payments", "structure", "heads"].includes(initialTab)) {
+        if (["students", "payments", "structure", "heads", "advances"].includes(initialTab)) {
             activateTab(initialTab);
         } else {
             loadOverview();

@@ -16,7 +16,6 @@ __pycache__/
 .vscode/
 
 # Database dumps and exports
-*.sql
 *.dump
 *.bak
 *.backup

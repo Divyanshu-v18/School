@@ -155,6 +155,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     : "₹0";
             }
 
+            if (data.fee_summary) document.getElementById("dashboardFeeYear").textContent = data.fee_academic_year + " · Outstanding ₹" + Number(data.fee_summary.outstanding).toLocaleString("en-IN") + " · Advance ₹" + Number(data.fee_summary.advance_balance).toLocaleString("en-IN");
+
             // Today's attendance
             const attendance = data.attendance_today || {
                 Present: 0,

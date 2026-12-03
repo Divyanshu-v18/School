@@ -92,12 +92,12 @@
         const filtering = Boolean(search.value.trim() || classFilter.value || sectionFilter.value || statusFilter.value);
         clearButton.hidden = !filtering;
         count.textContent = students.length
-            ? `${rows.length} of ${students.length} students · Pending ${money(rows.reduce((sum, student) => sum + student.pending, 0))}` : "";
+            ? `${rows.length} of ${students.length} students · Pending ${money(rows.reduce((sum, student) => sum + Number(student.pending), 0))}` : "";
         if (!rows.length) { message(students.length ? "No students match your filters." : "No students found."); return; }
         body.replaceChildren();
         rows.forEach(student => {
             const row = document.createElement("tr");
-            [student.roll, student.name, student.classKey ? classLabel(student.classKey) : "Not assigned", student.section || "—", money(student.total), money(student.paid)].forEach(value => {
+            [student.roll, student.name, student.classKey ? classLabel(student.classKey) : "Not assigned", student.section || "—", money(student.total), money(student.due_to_date), money(student.received_amount), money(student.paid), money(student.advance_balance), money(student.outstanding), money(student.overdue)].forEach(value => {
                 const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
             });
             const pendingCell = document.createElement("td"); pendingCell.textContent = money(student.pending);
@@ -146,7 +146,7 @@
                 const fee = feeById.get(Number(person.student_id)) || {};
                 return { id: person.student_id, roll: person.roll_no || person.roll_number || person.student_id,
                          name: person.full_name || `Student ${person.student_id}`, classKey: normalize(person.class),
-                         section: person.section, total: fee.total_fee || 0, paid: fee.paid_amount || 0,
+                         ...fee, section: person.section, total: fee.total_fee || 0, paid: fee.paid_amount || 0,
                          pending: fee.pending_amount || 0, overdue: fee.overdue_amount || 0 };
             });
             fillSections();

@@ -241,10 +241,9 @@
 
         function syncBreakdown() {
             const isWaived = isMonthly && waiveCheckbox.checked;
-            const appliedFine = isWaived ? 0 : Number(info.fine || 0);
             const waivedAmount = isWaived ? Number(info.fine > 0 ? info.fine : lateFee) : 0;
-            const curTotalDue = baseAmount + appliedFine;
-            const curRemaining = Math.max(curTotalDue - previouslyPaid - advance, 0);
+            const curTotalDue = isWaived ? baseAmount : info.due;
+            const curRemaining = Number(isWaived ? info.collectibleIfWaived : info.collectible);
 
             field("dialogBaseFee").textContent = money(baseAmount);
 
@@ -279,7 +278,7 @@
             if (field("paymentStatus").value === "Partial") {
                 field("paymentAmount").value = curRemaining > 0 ? curRemaining : "";
             }
-            field("paymentAmount").max = String(curTotalDue);
+            field("paymentAmount").removeAttribute("max");
         }
 
         waiveCheckbox.onchange = syncBreakdown;
@@ -289,7 +288,7 @@
         const txnsList = field("dialogTxnList");
         txnsList.replaceChildren();
         const periodPayments = (latestPaymentData?.payments || []).filter(
-            p => (p.fee_period === info.period || p.month === info.label) && p.fee_type === info.feeType
+            p => (p.fee_period === info.period || p.month === info.label) && (p.head_id ? p.head_id === info.headId : p.fee_type === info.feeType)
         );
         if (periodPayments.length > 0) {
             txnsBox.hidden = false;
@@ -307,7 +306,7 @@
             txnsBox.hidden = true;
         }
 
-        const initialRemaining = info.remainingBalance !== undefined ? Number(info.remainingBalance) : Math.max(Number(info.due || 0) - previouslyPaid, 0);
+        const initialRemaining = Number(info.collectible);
         if (initialRemaining <= 0 && previouslyPaid > 0) {
             field("paymentStatus").value = "Paid";
         } else if (previouslyPaid > 0) {
@@ -340,7 +339,7 @@
             fee_type: editing.feeType,
             period: editing.period,
             status,
-            amount_paid: status === "Partial" ? Number(field("paymentAmount").value) : null,
+            amount_paid: status === "Partial" ? field("paymentAmount").value : null,
             payment_date: status === "Pending" ? null : field("paymentDate").value || null,
             payment_mode: status === "Pending" ? null : field("paymentMode").value,
             remarks: status === "Pending" ? null : field("paymentRemarks").value.trim() || null,
@@ -508,7 +507,7 @@
             });
             row.appendChild(updateButton({
                 label: item.period,
-                feeType: item.fee_type,
+                feeType: item.fee_type, headId: item.head_id,
                 period: item.period_key,
                 baseAmount: item.amount,
                 lateFee: item.late_fee,
@@ -517,7 +516,8 @@
                 due: item.total_due,
                 status: item.status,
                 paid: item.paid_amount,
-                remainingBalance: item.remaining_balance,
+                collectible: item.collectible,
+                collectibleIfWaived: item.collectible_if_waived,
                 advanceApplied: item.advance_applied,
                 paymentDate: item.payment_date,
                 mode: item.payment_mode,
@@ -548,13 +548,14 @@
             });
             row.appendChild(updateButton({
                 label: fee.fee_type,
-                feeType: fee.fee_type,
-                period: fee.period_key,
+                feeType: fee.fee_type, headId: fee.head_id,
+                period: "ALL",
                 baseAmount: fee.total_amount,
                 due: fee.total_due,
                 status: fee.status,
                 paid: fee.paid_amount,
-                remainingBalance: fee.remaining_balance,
+                collectible: fee.collectible,
+                collectibleIfWaived: fee.collectible_if_waived,
                 paymentDate: fee.payment_date,
                 mode: fee.payment_mode,
                 remarks: fee.remarks
@@ -650,7 +651,7 @@
             const roll = rollOf(student);
             const row = document.createElement("tr");
             [roll, student.full_name, classLabel(normalize(student.class)), student.section || "—",
-             money(fee.total_fee), money(fee.paid_amount), money(fee.pending_amount)].forEach(value => {
+             money(fee.total_fee), money(fee.due_to_date), money(fee.received_amount), money(fee.paid_amount), money(fee.advance_balance), money(fee.outstanding), money(fee.overdue_amount), money(fee.pending_amount)].forEach(value => {
                 const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
             });
             const action = document.createElement("td"); const button = document.createElement("button");

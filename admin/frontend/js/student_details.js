@@ -591,13 +591,15 @@ document.addEventListener("DOMContentLoaded", () => {
             createSummaryCard("Total Fee", formatCurrency(summary.total_fee),
                 summary.late_fine > 0 ? `Includes ${formatCurrency(summary.late_fine)} late fine` : ""),
             createSummaryCard("Paid", formatCurrency(summary.paid_amount)),
-            createSummaryCard("Pending", formatCurrency(summary.pending_amount))
+            createSummaryCard("Advance Payment", formatCurrency(summary.advance_balance)),
+            createSummaryCard("Annual Pending", formatCurrency(summary.pending_amount)),
+            createSummaryCard("Current Outstanding", formatCurrency(summary.outstanding))
         );
 
-        fillRows(document.getElementById("feesMonthlyBody"), data.schedule || [], 8,
+        fillRows(document.getElementById("feesMonthlyBody"), data.schedule || [], 7,
             "No monthly fee is set for this student's class.", (tr, item) => {
-                const fineText = item.fine > 0 ? formatCurrency(item.fine) : item.fine_waived ? "Waived" : "-";
-                appendCells(tr, [item.period, formatCurrency(item.amount), fineText, formatCurrency(item.paid_amount), formatDate(item.due_date)]);
+                tr.title = "Receipt IDs: " + item.receipt_ids.join(", ") + " · Settled: " + item.settlement_dates.join(", ");
+                appendCells(tr, [item.period, formatCurrency(item.total_due), formatCurrency(Number(item.advance_applied) ? item.advance_applied : item.paid_amount), formatDate(item.due_date)]);
                 appendStatus(tr, item.status);
                 appendCells(tr, [formatDate(item.payment_date), item.payment_mode]);
             });
@@ -622,7 +624,8 @@ document.addEventListener("DOMContentLoaded", () => {
             note.textContent = `Fee dues and payment history for Academic Year ${data.academic_year}` +
                 (data.fine_policy && data.fine_policy.exempt_all ? " · Exempt from late fines" : "");
         }
-        feesMessageEl.hidden = true;
+        feesMessageEl.hidden = !data.review_required;
+        if (data.review_required) feesMessageEl.textContent = "Historical receipts await review. Settlement totals are provisional.";
         feesContentEl.hidden = false;
     }
 
