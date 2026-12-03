@@ -1,6 +1,6 @@
-CREATE DATABASE IF NOT EXISTS school_management;
+CREATE DATABASE IF NOT EXISTS shivaji_school;
 
-USE school_management;
+USE shivaji_school;
 
 CREATE TABLE student_details (
     student_id    INT PRIMARY KEY AUTO_INCREMENT,
@@ -66,7 +66,7 @@ CREATE TABLE student_address (
         ON DELETE CASCADE
 );
 
-USE school_management;
+USE shivaji_school;
 
 ALTER TABLE student_personal_details
 MODIFY COLUMN class ENUM(

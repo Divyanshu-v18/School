@@ -40,7 +40,7 @@ def _build_attendance_stats(att_rows):
 def get_dashboard_stats():
     """Retrieve aggregated counts, metrics, and recent activity for the dashboard."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur_s, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur_s, _):
             cur_s.execute(
                 "SELECT COUNT(*) AS total_students FROM student_details"
             )
@@ -52,7 +52,7 @@ def get_dashboard_stats():
             )
             total_classes = cur_s.fetchone()["total_classes"]
 
-        with db_cursor(database="school_management", dictionary=True) as (cur_t, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur_t, _):
             cur_t.execute(
                 "SELECT COUNT(*) AS total_teachers FROM teacher_details"
             )
@@ -60,7 +60,7 @@ def get_dashboard_stats():
 
         today = datetime.now(IST).date()
 
-        with db_cursor(database="school_management", dictionary=True) as (cur_a, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur_a, _):
             cur_a.execute(
                 "SELECT status, COUNT(*) AS count "
                 "FROM attendance WHERE date = %s GROUP BY status",

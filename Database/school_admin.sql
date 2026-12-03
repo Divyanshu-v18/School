@@ -1,6 +1,6 @@
-CREATE DATABASE IF NOT EXISTS school_management;
+CREATE DATABASE IF NOT EXISTS shivaji_school;
 
-USE school_management;
+USE shivaji_school;
 
 
 -- ========================================

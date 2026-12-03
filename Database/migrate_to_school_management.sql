@@ -3,11 +3,11 @@
 --
 -- This file is not part of normal setup or application operation.  It requires
 -- the historical source schemas to exist and is retained solely as migration
--- provenance. Do not run it against a populated school_management database:
+-- provenance. Do not run it against a populated shivaji_school database:
 -- its historical INSERT statements are not rerunnable safely.
 -- =============================================================================
 -- MIGRATION: Consolidate school_student + school_teacher + school_admin
---            into a single database: school_management
+--            into a single database: shivaji_school
 --
 -- SAFETY GUARANTEES:
 --   * Does NOT drop, alter, or truncate school_student, school_teacher,
@@ -20,11 +20,11 @@
 
 
 -- STEP 0: Create the new database
-CREATE DATABASE IF NOT EXISTS school_management
+CREATE DATABASE IF NOT EXISTS shivaji_school
     CHARACTER SET utf8mb4
     COLLATE utf8mb4_0900_ai_ci;
 
-USE school_management;
+USE shivaji_school;
 
 
 -- =============================================================================
@@ -325,29 +325,29 @@ CREATE TABLE IF NOT EXISTS school_settings (
 
 START TRANSACTION;
 
-INSERT INTO school_management.student_details
+INSERT INTO shivaji_school.student_details
     (student_id, full_name, date_of_birth, gender, category, blood_group)
 SELECT student_id, full_name, date_of_birth, gender, category, blood_group
 FROM school_student.student_details;
 
-INSERT INTO school_management.student_personal_details
+INSERT INTO shivaji_school.student_personal_details
     (student_id, admission_date, admission_no, aadhar_no_last_four, apaar_no, pen_no, bpl, class, section)
 SELECT student_id, admission_date, admission_no, aadhar_no_last_four, apaar_no, pen_no, bpl, class, section
 FROM school_student.student_personal_details;
 
-INSERT INTO school_management.student_parent_details
+INSERT INTO shivaji_school.student_parent_details
     (student_id, father_name, father_aadhar_last_four, father_phone, mother_name, mother_aadhar_last_four, mother_phone)
 SELECT student_id, father_name, father_aadhar_last_four, father_phone, mother_name, mother_aadhar_last_four, mother_phone
 FROM school_student.student_parent_details;
 
-INSERT INTO school_management.student_address
+INSERT INTO shivaji_school.student_address
     (address_id, student_id, house_no, pincode, street, city, state)
 SELECT address_id, student_id, house_no, pincode, street, city, state
 FROM school_student.student_address;
 
 COMMIT;
 
-ALTER TABLE school_management.student_details AUTO_INCREMENT = 10210;
+ALTER TABLE shivaji_school.student_details AUTO_INCREMENT = 10210;
 
 
 -- =============================================================================
@@ -356,24 +356,24 @@ ALTER TABLE school_management.student_details AUTO_INCREMENT = 10210;
 
 START TRANSACTION;
 
-INSERT INTO school_management.teacher_details
+INSERT INTO shivaji_school.teacher_details
     (teacher_id, full_name, date_of_birth, gender, category, blood_group, phone, email)
 SELECT teacher_id, full_name, date_of_birth, gender, category, blood_group, phone, email
 FROM school_teacher.teacher_details;
 
-INSERT INTO school_management.teacher_address
+INSERT INTO shivaji_school.teacher_address
     (teacher_id, house_no, street, city, state, pincode)
 SELECT teacher_id, house_no, street, city, state, pincode
 FROM school_teacher.teacher_address;
 
-INSERT INTO school_management.teacher_personal_details
+INSERT INTO shivaji_school.teacher_personal_details
     (teacher_id, date_of_joining, joining_no, aadhar_no, qualification, post, cl)
 SELECT teacher_id, date_of_joining, joining_no, aadhar_no, qualification, post, cl
 FROM school_teacher.teacher_personal_details;
 
 COMMIT;
 
-ALTER TABLE school_management.teacher_details AUTO_INCREMENT = 30;
+ALTER TABLE shivaji_school.teacher_details AUTO_INCREMENT = 30;
 
 
 -- =============================================================================
@@ -382,173 +382,173 @@ ALTER TABLE school_management.teacher_details AUTO_INCREMENT = 30;
 
 -- transport_vehicles (must precede drivers and transport_students)
 START TRANSACTION;
-INSERT INTO school_management.transport_vehicles
+INSERT INTO shivaji_school.transport_vehicles
     (vehicle_id, vehicle_number, vehicle_type, model_name, capacity, route_name, fitness_expiry, status, created_at)
 SELECT vehicle_id, vehicle_number, vehicle_type, model_name, capacity, route_name, fitness_expiry, status, created_at
 FROM school_admin.transport_vehicles;
 COMMIT;
-ALTER TABLE school_management.transport_vehicles AUTO_INCREMENT = 6;
+ALTER TABLE shivaji_school.transport_vehicles AUTO_INCREMENT = 6;
 
 -- transport_drivers
 START TRANSACTION;
-INSERT INTO school_management.transport_drivers
+INSERT INTO shivaji_school.transport_drivers
     (driver_id, full_name, phone, license_number, vehicle_id, status, created_at)
 SELECT driver_id, full_name, phone, license_number, vehicle_id, status, created_at
 FROM school_admin.transport_drivers;
 COMMIT;
-ALTER TABLE school_management.transport_drivers AUTO_INCREMENT = 5;
+ALTER TABLE shivaji_school.transport_drivers AUTO_INCREMENT = 5;
 
 -- transport_students
 START TRANSACTION;
-INSERT INTO school_management.transport_students
+INSERT INTO shivaji_school.transport_students
     (enrollment_id, student_id, route_name, pickup_drop_stop, vehicle_id, emergency_contact, created_at)
 SELECT enrollment_id, student_id, route_name, pickup_drop_stop, vehicle_id, emergency_contact, created_at
 FROM school_admin.transport_students;
 COMMIT;
-ALTER TABLE school_management.transport_students AUTO_INCREMENT = 8;
+ALTER TABLE shivaji_school.transport_students AUTO_INCREMENT = 8;
 
 -- exams (must precede exam_results)
 START TRANSACTION;
-INSERT INTO school_management.exams
+INSERT INTO shivaji_school.exams
     (exam_id, exam_name, class_name, subject, exam_date, max_marks, created_at)
 SELECT exam_id, exam_name, class_name, subject, exam_date, max_marks, created_at
 FROM school_admin.exams;
 COMMIT;
-ALTER TABLE school_management.exams AUTO_INCREMENT = 9;
+ALTER TABLE shivaji_school.exams AUTO_INCREMENT = 9;
 
 -- exam_results
 START TRANSACTION;
-INSERT INTO school_management.exam_results
+INSERT INTO shivaji_school.exam_results
     (result_id, exam_id, student_id, student_name, marks_obtained, grade, created_at)
 SELECT result_id, exam_id, student_id, student_name, marks_obtained, grade, created_at
 FROM school_admin.exam_results;
 COMMIT;
-ALTER TABLE school_management.exam_results AUTO_INCREMENT = 6;
+ALTER TABLE shivaji_school.exam_results AUTO_INCREMENT = 6;
 
 -- subjects
 START TRANSACTION;
-INSERT INTO school_management.subjects
+INSERT INTO shivaji_school.subjects
     (subject_id, subject_name, subject_code, class_name, description, created_at)
 SELECT subject_id, subject_name, subject_code, class_name, description, created_at
 FROM school_admin.subjects;
 COMMIT;
-ALTER TABLE school_management.subjects AUTO_INCREMENT = 21;
+ALTER TABLE shivaji_school.subjects AUTO_INCREMENT = 21;
 
 -- attendance
 START TRANSACTION;
-INSERT INTO school_management.attendance
+INSERT INTO shivaji_school.attendance
     (attendance_id, student_id, student_name, class_name, section, date, status, created_at)
 SELECT attendance_id, student_id, student_name, class_name, section, date, status, created_at
 FROM school_admin.attendance;
 COMMIT;
-ALTER TABLE school_management.attendance AUTO_INCREMENT = 40;
+ALTER TABLE shivaji_school.attendance AUTO_INCREMENT = 40;
 
 -- teacher_attendance
 START TRANSACTION;
-INSERT INTO school_management.teacher_attendance
+INSERT INTO shivaji_school.teacher_attendance
     (id, teacher_id, teacher_name, post, date, status, time_in, time_out, created_at)
 SELECT id, teacher_id, teacher_name, post, date, status, time_in, time_out, created_at
 FROM school_admin.teacher_attendance;
 COMMIT;
-ALTER TABLE school_management.teacher_attendance AUTO_INCREMENT = 24;
+ALTER TABLE shivaji_school.teacher_attendance AUTO_INCREMENT = 24;
 
 -- fee_structure
 START TRANSACTION;
-INSERT INTO school_management.fee_structure
+INSERT INTO shivaji_school.fee_structure
     (fee_id, class_name, fee_type, amount, academic_year, due_date, created_at)
 SELECT fee_id, class_name, fee_type, amount, academic_year, due_date, created_at
 FROM school_admin.fee_structure;
 COMMIT;
-ALTER TABLE school_management.fee_structure AUTO_INCREMENT = 10;
+ALTER TABLE shivaji_school.fee_structure AUTO_INCREMENT = 10;
 
 -- fee_payments
 START TRANSACTION;
-INSERT INTO school_management.fee_payments
+INSERT INTO shivaji_school.fee_payments
     (payment_id, student_id, student_name, class_name, fee_type, amount_paid, payment_date, payment_mode, status, remarks, created_at)
 SELECT payment_id, student_id, student_name, class_name, fee_type, amount_paid, payment_date, payment_mode, status, remarks, created_at
 FROM school_admin.fee_payments;
 COMMIT;
-ALTER TABLE school_management.fee_payments AUTO_INCREMENT = 7;
+ALTER TABLE shivaji_school.fee_payments AUTO_INCREMENT = 7;
 
 -- notices
 START TRANSACTION;
-INSERT INTO school_management.notices
+INSERT INTO shivaji_school.notices
     (notice_id, title, content, category, is_active, created_at)
 SELECT notice_id, title, content, category, is_active, created_at
 FROM school_admin.notices;
 COMMIT;
-ALTER TABLE school_management.notices AUTO_INCREMENT = 7;
+ALTER TABLE shivaji_school.notices AUTO_INCREMENT = 7;
 
 -- timetable
 START TRANSACTION;
-INSERT INTO school_management.timetable
+INSERT INTO shivaji_school.timetable
     (timetable_id, class_name, section, day_of_week, period_number, subject, teacher_name, start_time, end_time, created_at)
 SELECT timetable_id, class_name, section, day_of_week, period_number, subject, teacher_name, start_time, end_time, created_at
 FROM school_admin.timetable;
 COMMIT;
-ALTER TABLE school_management.timetable AUTO_INCREMENT = 31;
+ALTER TABLE shivaji_school.timetable AUTO_INCREMENT = 31;
 
 -- calendar_events
 START TRANSACTION;
-INSERT INTO school_management.calendar_events
+INSERT INTO shivaji_school.calendar_events
     (event_id, title, description, event_date, end_date, event_type, created_at)
 SELECT event_id, title, description, event_date, end_date, event_type, created_at
 FROM school_admin.calendar_events;
 COMMIT;
-ALTER TABLE school_management.calendar_events AUTO_INCREMENT = 7;
+ALTER TABLE shivaji_school.calendar_events AUTO_INCREMENT = 7;
 
 -- school_settings
 START TRANSACTION;
-INSERT INTO school_management.school_settings
+INSERT INTO shivaji_school.school_settings
     (setting_id, setting_key, setting_value)
 SELECT setting_id, setting_key, setting_value
 FROM school_admin.school_settings;
 COMMIT;
-ALTER TABLE school_management.school_settings AUTO_INCREMENT = 16;
+ALTER TABLE shivaji_school.school_settings AUTO_INCREMENT = 16;
 
 
 -- =============================================================================
 -- STEP 7: Add all Foreign Key constraints (after data load)
 -- =============================================================================
 
-ALTER TABLE school_management.student_personal_details
+ALTER TABLE shivaji_school.student_personal_details
     ADD CONSTRAINT fk_personal_student
-        FOREIGN KEY (student_id) REFERENCES school_management.student_details(student_id)
+        FOREIGN KEY (student_id) REFERENCES shivaji_school.student_details(student_id)
         ON DELETE CASCADE;
 
-ALTER TABLE school_management.student_parent_details
+ALTER TABLE shivaji_school.student_parent_details
     ADD CONSTRAINT fk_parent_student
-        FOREIGN KEY (student_id) REFERENCES school_management.student_details(student_id)
+        FOREIGN KEY (student_id) REFERENCES shivaji_school.student_details(student_id)
         ON DELETE CASCADE;
 
-ALTER TABLE school_management.student_address
+ALTER TABLE shivaji_school.student_address
     ADD CONSTRAINT fk_address_student
-        FOREIGN KEY (student_id) REFERENCES school_management.student_details(student_id)
+        FOREIGN KEY (student_id) REFERENCES shivaji_school.student_details(student_id)
         ON DELETE CASCADE;
 
-ALTER TABLE school_management.teacher_address
+ALTER TABLE shivaji_school.teacher_address
     ADD CONSTRAINT fk_address_teacher
-        FOREIGN KEY (teacher_id) REFERENCES school_management.teacher_details(teacher_id)
+        FOREIGN KEY (teacher_id) REFERENCES shivaji_school.teacher_details(teacher_id)
         ON DELETE CASCADE;
 
-ALTER TABLE school_management.teacher_personal_details
+ALTER TABLE shivaji_school.teacher_personal_details
     ADD CONSTRAINT fk_personal_teacher
-        FOREIGN KEY (teacher_id) REFERENCES school_management.teacher_details(teacher_id)
+        FOREIGN KEY (teacher_id) REFERENCES shivaji_school.teacher_details(teacher_id)
         ON DELETE CASCADE;
 
-ALTER TABLE school_management.exam_results
+ALTER TABLE shivaji_school.exam_results
     ADD CONSTRAINT fk_result_exam
-        FOREIGN KEY (exam_id) REFERENCES school_management.exams(exam_id)
+        FOREIGN KEY (exam_id) REFERENCES shivaji_school.exams(exam_id)
         ON DELETE CASCADE;
 
-ALTER TABLE school_management.transport_drivers
+ALTER TABLE shivaji_school.transport_drivers
     ADD CONSTRAINT fk_driver_vehicle
-        FOREIGN KEY (vehicle_id) REFERENCES school_management.transport_vehicles(vehicle_id)
+        FOREIGN KEY (vehicle_id) REFERENCES shivaji_school.transport_vehicles(vehicle_id)
         ON DELETE SET NULL;
 
-ALTER TABLE school_management.transport_students
+ALTER TABLE shivaji_school.transport_students
     ADD CONSTRAINT fk_student_transport_vehicle
-        FOREIGN KEY (vehicle_id) REFERENCES school_management.transport_vehicles(vehicle_id)
+        FOREIGN KEY (vehicle_id) REFERENCES shivaji_school.transport_vehicles(vehicle_id)
         ON DELETE SET NULL;
 
 
@@ -586,27 +586,27 @@ FROM (
     UNION ALL SELECT 'transport_vehicles', 'school_admin', COUNT(*) FROM school_admin.transport_vehicles
 ) AS src
 JOIN (
-    SELECT 'student_details' AS tbl, COUNT(*) AS dest_count FROM school_management.student_details
-    UNION ALL SELECT 'student_personal_details', COUNT(*) FROM school_management.student_personal_details
-    UNION ALL SELECT 'student_parent_details',   COUNT(*) FROM school_management.student_parent_details
-    UNION ALL SELECT 'student_address',          COUNT(*) FROM school_management.student_address
-    UNION ALL SELECT 'teacher_details',          COUNT(*) FROM school_management.teacher_details
-    UNION ALL SELECT 'teacher_address',          COUNT(*) FROM school_management.teacher_address
-    UNION ALL SELECT 'teacher_personal_details', COUNT(*) FROM school_management.teacher_personal_details
-    UNION ALL SELECT 'attendance',      COUNT(*) FROM school_management.attendance
-    UNION ALL SELECT 'calendar_events', COUNT(*) FROM school_management.calendar_events
-    UNION ALL SELECT 'exam_results',    COUNT(*) FROM school_management.exam_results
-    UNION ALL SELECT 'exams',           COUNT(*) FROM school_management.exams
-    UNION ALL SELECT 'fee_payments',    COUNT(*) FROM school_management.fee_payments
-    UNION ALL SELECT 'fee_structure',   COUNT(*) FROM school_management.fee_structure
-    UNION ALL SELECT 'notices',         COUNT(*) FROM school_management.notices
-    UNION ALL SELECT 'school_settings', COUNT(*) FROM school_management.school_settings
-    UNION ALL SELECT 'subjects',        COUNT(*) FROM school_management.subjects
-    UNION ALL SELECT 'teacher_attendance', COUNT(*) FROM school_management.teacher_attendance
-    UNION ALL SELECT 'timetable',       COUNT(*) FROM school_management.timetable
-    UNION ALL SELECT 'transport_drivers',  COUNT(*) FROM school_management.transport_drivers
-    UNION ALL SELECT 'transport_students', COUNT(*) FROM school_management.transport_students
-    UNION ALL SELECT 'transport_vehicles', COUNT(*) FROM school_management.transport_vehicles
+    SELECT 'student_details' AS tbl, COUNT(*) AS dest_count FROM shivaji_school.student_details
+    UNION ALL SELECT 'student_personal_details', COUNT(*) FROM shivaji_school.student_personal_details
+    UNION ALL SELECT 'student_parent_details',   COUNT(*) FROM shivaji_school.student_parent_details
+    UNION ALL SELECT 'student_address',          COUNT(*) FROM shivaji_school.student_address
+    UNION ALL SELECT 'teacher_details',          COUNT(*) FROM shivaji_school.teacher_details
+    UNION ALL SELECT 'teacher_address',          COUNT(*) FROM shivaji_school.teacher_address
+    UNION ALL SELECT 'teacher_personal_details', COUNT(*) FROM shivaji_school.teacher_personal_details
+    UNION ALL SELECT 'attendance',      COUNT(*) FROM shivaji_school.attendance
+    UNION ALL SELECT 'calendar_events', COUNT(*) FROM shivaji_school.calendar_events
+    UNION ALL SELECT 'exam_results',    COUNT(*) FROM shivaji_school.exam_results
+    UNION ALL SELECT 'exams',           COUNT(*) FROM shivaji_school.exams
+    UNION ALL SELECT 'fee_payments',    COUNT(*) FROM shivaji_school.fee_payments
+    UNION ALL SELECT 'fee_structure',   COUNT(*) FROM shivaji_school.fee_structure
+    UNION ALL SELECT 'notices',         COUNT(*) FROM shivaji_school.notices
+    UNION ALL SELECT 'school_settings', COUNT(*) FROM shivaji_school.school_settings
+    UNION ALL SELECT 'subjects',        COUNT(*) FROM shivaji_school.subjects
+    UNION ALL SELECT 'teacher_attendance', COUNT(*) FROM shivaji_school.teacher_attendance
+    UNION ALL SELECT 'timetable',       COUNT(*) FROM shivaji_school.timetable
+    UNION ALL SELECT 'transport_drivers',  COUNT(*) FROM shivaji_school.transport_drivers
+    UNION ALL SELECT 'transport_students', COUNT(*) FROM shivaji_school.transport_students
+    UNION ALL SELECT 'transport_vehicles', COUNT(*) FROM shivaji_school.transport_vehicles
 ) AS dst USING (tbl)
 ORDER BY src.source_db, src.tbl;
 
@@ -614,14 +614,14 @@ ORDER BY src.source_db, src.tbl;
 -- STEP 9: Spot-checks
 
 SELECT 'Student ID range' AS check_name, MIN(student_id) AS min_id, MAX(student_id) AS max_id, COUNT(*) AS total
-FROM school_management.student_details;
+FROM shivaji_school.student_details;
 
 SELECT 'Teacher ID range' AS check_name, MIN(teacher_id) AS min_id, MAX(teacher_id) AS max_id, COUNT(*) AS total
-FROM school_management.teacher_details;
+FROM shivaji_school.teacher_details;
 
 SELECT table_name, auto_increment
 FROM information_schema.tables
-WHERE table_schema = 'school_management' AND auto_increment IS NOT NULL
+WHERE table_schema = 'shivaji_school' AND auto_increment IS NOT NULL
 ORDER BY table_name;
 
 SELECT 'school_student intact' AS check_name, COUNT(*) AS count FROM school_student.student_details

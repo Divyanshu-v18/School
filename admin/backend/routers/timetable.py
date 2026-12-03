@@ -17,7 +17,7 @@ router = APIRouter(tags=["Timetable"])
 def get_timetable(class_name: str = "10", section: str = "A"):
     """Retrieve schedule timetable for a class and section."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute(
                 """
                 SELECT * FROM timetable
@@ -54,7 +54,7 @@ def get_timetable(class_name: str = "10", section: str = "A"):
 def add_timetable_slot(slot: Timetable):
     """Add or update a timetable slot."""
     try:
-        with db_cursor(database="school_management") as (cur, _):
+        with db_cursor(database="shivaji_school") as (cur, _):
             cur.execute(
                 """
                 INSERT INTO timetable (
@@ -94,7 +94,7 @@ def add_timetable_slot(slot: Timetable):
 def delete_timetable_slot(timetable_id: int):
     """Delete a timetable slot by ID."""
     try:
-        with db_cursor(database="school_management") as (cur, _):
+        with db_cursor(database="shivaji_school") as (cur, _):
             cur.execute("DELETE FROM timetable WHERE timetable_id = %s", (timetable_id,))
             if cur.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Timetable slot not found")

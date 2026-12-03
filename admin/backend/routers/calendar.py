@@ -26,7 +26,7 @@ CATEGORY_TO_EVENT_TYPE = {
 def get_calendar_events():
     """Retrieve all calendar events and notices ordered by pin, urgency, and date."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute(
                 """
                 SELECT
@@ -63,7 +63,7 @@ def add_calendar_event(event: CalendarEvent):
     """Add a new calendar event or notice."""
     event_type = CATEGORY_TO_EVENT_TYPE.get(event.category, "Event")
     try:
-        with db_cursor(database="school_management") as (cur, _):
+        with db_cursor(database="shivaji_school") as (cur, _):
             cur.execute(
                 """
                 INSERT INTO calendar_events (
@@ -112,7 +112,7 @@ def update_calendar_event(event_id: int, event: CalendarEvent):
     """Update an existing calendar event or notice by ID."""
     event_type = CATEGORY_TO_EVENT_TYPE.get(event.category, "Event")
     try:
-        with db_cursor(database="school_management") as (cur, _):
+        with db_cursor(database="shivaji_school") as (cur, _):
             cur.execute(
                 """
                 UPDATE calendar_events
@@ -163,7 +163,7 @@ def update_calendar_event(event_id: int, event: CalendarEvent):
 def delete_calendar_event(event_id: int):
     """Delete a calendar event or notice by ID."""
     try:
-        with db_cursor(database="school_management") as (cur, _):
+        with db_cursor(database="shivaji_school") as (cur, _):
             cur.execute("DELETE FROM calendar_events WHERE event_id = %s", (event_id,))
             if cur.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Calendar event not found")

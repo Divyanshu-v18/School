@@ -103,7 +103,7 @@ def _get_token(authorization: Optional[str]) -> Optional[str]:
 
 def _db_user(username: str):
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute("SELECT user_id, username, password_hash, role, display_name, is_active FROM app_users WHERE username=%s", (username,))
             return cur.fetchone()
     except Exception as exc:
@@ -112,7 +112,7 @@ def _db_user(username: str):
 
 def _create_db_session(user: dict, token: str) -> None:
     try:
-        with db_cursor(database="school_management") as (cur, _):
+        with db_cursor(database="shivaji_school") as (cur, _):
             cur.execute("DELETE FROM app_sessions WHERE expires_at <= UTC_TIMESTAMP()")
             cur.execute("INSERT INTO app_sessions (user_id, token_hash, expires_at) VALUES (%s,%s,%s)", (user["user_id"], _token_hash(token), datetime.utcnow() + timedelta(seconds=SESSION_EXPIRATION_SECONDS)))
     except Exception as exc:
@@ -122,7 +122,7 @@ def _create_db_session(user: dict, token: str) -> None:
 def provision_configured_admin() -> None:
     """Create the configured bootstrap admin once, without modifying an existing account."""
     try:
-        with db_cursor(database="school_management") as (cur, _):
+        with db_cursor(database="shivaji_school") as (cur, _):
             cur.execute("SELECT user_id FROM app_users WHERE username=%s", (ADMIN_USERNAME,))
             if cur.fetchone() is None:
                 cur.execute(
@@ -145,7 +145,7 @@ def get_authenticated_user(
     if cached:
         return cached
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute("SELECT u.user_id,u.username,u.role,u.display_name FROM app_sessions s JOIN app_users u ON u.user_id=s.user_id WHERE s.token_hash=%s AND s.expires_at>UTC_TIMESTAMP() AND u.is_active=TRUE", (_token_hash(token),))
             account = cur.fetchone()
         if account:
@@ -196,7 +196,7 @@ def logout(request: Request, response: Response, authorization: Optional[str] = 
     if token:
         _SESSION_CACHE.pop(_token_hash(token), None)
         try:
-            with db_cursor(database="school_management") as (cur, _): cur.execute("DELETE FROM app_sessions WHERE token_hash=%s", (_token_hash(token),))
+            with db_cursor(database="shivaji_school") as (cur, _): cur.execute("DELETE FROM app_sessions WHERE token_hash=%s", (_token_hash(token),))
         except Exception as exc:
             logger.exception("Database error during logout")
             raise HTTPException(503, "Authentication service is temporarily unavailable.") from exc
@@ -225,7 +225,7 @@ def create_user(user: UserCreate, request: Request, authorization: Optional[str]
     require_admin_session(request, authorization)
     if user.role not in ROLES: raise HTTPException(422, "Invalid role.")
     try:
-        with db_cursor(database="school_management") as (cur, _):
+        with db_cursor(database="shivaji_school") as (cur, _):
             cur.execute("INSERT INTO app_users (username,password_hash,role,display_name) VALUES (%s,%s,%s,%s)", (user.username.strip().lower(), _hash_password(user.password), user.role, user.display_name.strip()))
             return {"user_id": cur.lastrowid, "username": user.username.strip().lower(), "role": user.role}
     

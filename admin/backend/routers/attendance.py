@@ -24,7 +24,7 @@ def get_attendance(
 ):
     """Retrieve attendance filtered by date, class, section, or student."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             conditions = []
             params = []
 
@@ -70,7 +70,7 @@ def save_attendance(records: List[Attendance]):
     if len(records) > MAX_RECORDS_PER_REQUEST:
         raise HTTPException(status_code=400, detail="Too many records in one request.")
     try:
-        with db_cursor(database="school_management", autocommit=False) as (cur, conn):
+        with db_cursor(database="shivaji_school", autocommit=False) as (cur, conn):
             for r in records:
                 cur.execute(
                     """
@@ -99,7 +99,7 @@ def get_teacher_attendance(
 ):
     """Retrieve teacher attendance filtered by date or teacher."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             conditions = []
             params = []
 
@@ -138,7 +138,7 @@ def save_teacher_attendance(records: List[TeacherAttendance]):
     if len(records) > MAX_RECORDS_PER_REQUEST:
         raise HTTPException(status_code=400, detail="Too many records in one request.")
     try:
-        with db_cursor(database="school_management", autocommit=False) as (cur, conn):
+        with db_cursor(database="shivaji_school", autocommit=False) as (cur, conn):
             for r in records:
                 # time_in / time_out are optional: an existing record keeps its stored
                 # times when none are sent, and a new record gets the default 09:00 / 16:00.

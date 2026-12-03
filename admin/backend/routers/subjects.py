@@ -64,7 +64,7 @@ def _validate_teacher_and_periods(cur, teacher_id: Optional[int], periods_per_we
 def get_subjects(search: Optional[str] = None):
     """Retrieve all global subjects with assigned class counts and class summaries."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             params = []
             where_clause = ""
             if search and search.strip():
@@ -194,7 +194,7 @@ def create_subject(payload: SubjectCreate):
     description = payload.description.strip() if payload.description and payload.description.strip() else None
 
     try:
-        with db_cursor(database="school_management", dictionary=True, autocommit=False) as (cur, conn):
+        with db_cursor(database="shivaji_school", dictionary=True, autocommit=False) as (cur, conn):
             cur.execute(
                 "SELECT id FROM subjects WHERE normalized_name = %s",
                 (norm_name,),
@@ -254,7 +254,7 @@ def update_subject(subject_id: int, payload: SubjectUpdate):
     description = payload.description.strip() if payload.description and payload.description.strip() else None
 
     try:
-        with db_cursor(database="school_management", dictionary=True, autocommit=False) as (cur, conn):
+        with db_cursor(database="shivaji_school", dictionary=True, autocommit=False) as (cur, conn):
             cur.execute("SELECT id FROM subjects WHERE id = %s", (subject_id,))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Subject not found.")
@@ -334,7 +334,7 @@ def update_subject(subject_id: int, payload: SubjectUpdate):
 def delete_subject(subject_id: int):
     """Delete a global subject only if it is not assigned to any class."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute("SELECT id, name FROM subjects WHERE id = %s", (subject_id,))
             subj = cur.fetchone()
             if not subj:
@@ -369,7 +369,7 @@ def delete_subject(subject_id: int):
 def get_classes():
     """Retrieve all classes ordered by sort_order, with assigned subject count."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute(
                 """
                 SELECT
@@ -394,7 +394,7 @@ def get_classes():
 def get_class_subjects(class_id: int):
     """Retrieve all subjects assigned to a specific class."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute(
                 "SELECT id, name, display_name FROM classes WHERE id = %s",
                 (class_id,),
@@ -443,7 +443,7 @@ def assign_subject_to_classes(payload: ClassSubjectBatchAssign):
     notes = payload.notes.strip() if payload.notes and payload.notes.strip() else None
 
     try:
-        with db_cursor(database="school_management", dictionary=True, autocommit=False) as (cur, conn):
+        with db_cursor(database="shivaji_school", dictionary=True, autocommit=False) as (cur, conn):
             cur.execute("SELECT id, name FROM subjects WHERE id = %s", (payload.subject_id,))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Subject not found.")
@@ -521,7 +521,7 @@ def update_class_subject(assignment_id: int, payload: ClassSubjectUpdate):
     notes = payload.notes.strip() if payload.notes and payload.notes.strip() else None
 
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cur, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
             cur.execute("SELECT id FROM class_subjects WHERE id = %s", (assignment_id,))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Class-subject assignment not found.")
@@ -550,7 +550,7 @@ def update_class_subject(assignment_id: int, payload: ClassSubjectUpdate):
 def delete_class_subject(assignment_id: int):
     """Remove a subject assignment from a class without deleting the global subject."""
     try:
-        with db_cursor(database="school_management") as (cur, _):
+        with db_cursor(database="shivaji_school") as (cur, _):
             cur.execute("DELETE FROM class_subjects WHERE id = %s", (assignment_id,))
             if cur.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Class-subject assignment not found.")
@@ -570,7 +570,7 @@ def copy_class_subjects(payload: ClassSubjectCopy):
         raise HTTPException(status_code=400, detail="Select at least one target class different from the source class.")
 
     try:
-        with db_cursor(database="school_management", dictionary=True, autocommit=False) as (cur, conn):
+        with db_cursor(database="shivaji_school", dictionary=True, autocommit=False) as (cur, conn):
             cur.execute("SELECT id, display_name FROM classes WHERE id = %s", (payload.source_class_id,))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Source class not found.")

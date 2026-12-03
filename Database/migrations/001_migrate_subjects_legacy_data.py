@@ -239,8 +239,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--database",
-        default="school_management",
-        help="Target database name (default: school_management).",
+        default="shivaji_school",
+        help="Target database name (default: shivaji_school).",
     )
     parser.add_argument(
         "--dry-run",

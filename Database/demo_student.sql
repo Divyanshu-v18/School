@@ -1,5 +1,5 @@
 
-USE school_management;
+USE shivaji_school;
 
 -- 1. Prepare a temporary list of demo students
 DROP TEMPORARY TABLE IF EXISTS seed_students;

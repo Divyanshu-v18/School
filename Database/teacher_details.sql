@@ -1,4 +1,4 @@
-USE school_management;
+USE shivaji_school;
 
 -- Parent table: teacher_id is generated here and reused by the other tables
 CREATE TABLE teacher_details (

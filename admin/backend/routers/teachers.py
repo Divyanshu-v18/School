@@ -50,7 +50,7 @@ def _set_staff_directory_type(cursor, teacher_id: int, staff_type: str) -> None:
 def add_teacher(teacher: Teacher):
     """Add a new teacher along with address and personal details."""
     try:
-        with db_cursor(database="school_management", autocommit=False) as (cursor, conn):
+        with db_cursor(database="shivaji_school", autocommit=False) as (cursor, conn):
             try:
                 cursor.execute(
                     """
@@ -139,7 +139,7 @@ def add_teacher(teacher: Teacher):
 def get_teachers():
     """Return a summarized list of all teachers (id, name, phone, post)."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cursor, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cursor, _):
             try:
                 cursor.execute(
                     """
@@ -185,7 +185,7 @@ def get_teachers():
 def get_teacher_details(teacher_id: int = Query(...)):
     """Return full details for a single teacher by ID."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cursor, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cursor, _):
             try:
                 cursor.execute(
                     """
@@ -252,7 +252,7 @@ def get_teacher_details(teacher_id: int = Query(...)):
 def get_teacher_academic(teacher_id: int):
     """Return academic details, assigned classes, subjects, and timetable for a teacher."""
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cursor, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cursor, _):
             try:
                 cursor.execute(
                     """
@@ -353,7 +353,7 @@ def get_teacher_salary(teacher_id: int):
     The numbers come from the Salary module (Salary Structure and Payment Records).
     """
     try:
-        with db_cursor(database="school_management", dictionary=True) as (cursor, _):
+        with db_cursor(database="shivaji_school", dictionary=True) as (cursor, _):
             return get_teacher_salary_view(cursor, teacher_id)
     except HTTPException:
         raise
@@ -366,7 +366,7 @@ def get_teacher_salary(teacher_id: int):
 def update_teacher(teacher_id: int, teacher: Teacher):
     """Update all fields for an existing teacher record."""
     try:
-        with db_cursor(database="school_management", autocommit=False) as (cursor, conn):
+        with db_cursor(database="shivaji_school", autocommit=False) as (cursor, conn):
             try:
                 cursor.execute(
                     "SELECT teacher_id FROM teacher_details WHERE teacher_id = %s",
@@ -471,7 +471,7 @@ def update_teacher(teacher_id: int, teacher: Teacher):
 def delete_teacher(teacher_id: int):
     """Permanently delete a teacher record by ID."""
     try:
-        with db_cursor(database="school_management", autocommit=False) as (cursor, conn):
+        with db_cursor(database="shivaji_school", autocommit=False) as (cursor, conn):
             try:
                 cursor.execute(
                     "SELECT teacher_id FROM teacher_details WHERE teacher_id = %s",
