@@ -49,7 +49,7 @@ class FeePaymentUpdate(SafeFormModel):
     fee_type: str = Field(min_length=1, max_length=50)
     period: str = Field(pattern=r"^(\d{4}-(0[1-9]|1[0-2])|ALL)$")
     status: str = Field(pattern=r"^(Paid|Partial|Pending)$")
-    amount_paid: Optional[float] = Field(default=None, gt=0)
+    amount_paid: Optional[float] = Field(default=None, gt=0, multiple_of=0.01, allow_inf_nan=False)
     payment_date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     payment_mode: Optional[str] = Field(default=None, pattern=r"^(Cash|Online|Cheque|UPI)$")
     remarks: Optional[str] = Field(default=None, max_length=255)

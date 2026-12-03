@@ -19,7 +19,7 @@ Staff = Teachers + Non-Teaching staff + bus drivers. Each person has a staff_key
     driver_<id>    a row of transport_drivers
     anything else  a custom entry of the legacy ``salary_custom_staff`` setting
 
-Run Database/salary_v3_tables.sql once before using this module.
+Salary requires the tables defined in Database/FInal.sql.
 """
 
 import json
@@ -115,7 +115,7 @@ def _ensure_ready(cursor) -> None:
     if found != set(_REQUIRED_TABLES) or not has_columns:
         raise HTTPException(
             status_code=503,
-            detail="Salary tables are not set up yet. Run Database/salary_v3_tables.sql on the shivaji_school database.",
+            detail="Salary schema is incomplete. Ask the database administrator to compare the configured database with Database/FInal.sql.",
         )
     _TABLES_READY = True
 

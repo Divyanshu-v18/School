@@ -17,7 +17,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Students"])
 
-ALLOW_DELETE_STUDENT_WITH_FEES = True   # TRIAL ONLY. Set to False to restore the fee-record protection.
 _NON_CASCADING_STUDENT_TABLES = ("fee_payments", "fee_fine_waivers", "attendance", "results", "exam_results_legacy", "transport_students")
 
 
@@ -51,7 +50,7 @@ def add_student(student: Student):
     """Create a new student record with all related detail tables."""
     validate_class_section(student.class_name, student.section)
     try:
-        with db_cursor(database="shivaji_school", autocommit=False) as (cursor, conn):
+        with db_cursor(autocommit=False) as (cursor, conn):
             try:
                 cursor.execute(
                     """
@@ -160,10 +159,10 @@ def add_student(student: Student):
 
 
 @router.get("/students")
-def get_students():
+def get_students(class_name: str | None = None):
     """Return a summarized list of all students (id, name, class, section)."""
     try:
-        with db_cursor(database="shivaji_school", dictionary=True) as (cursor, _):
+        with db_cursor(dictionary=True) as (cursor, _):
             try:
                 cursor.execute(
                     """
@@ -175,8 +174,10 @@ def get_students():
                     FROM student_details sd
                     LEFT JOIN student_personal_details spd
                         ON sd.student_id = spd.student_id
-                    ORDER BY sd.student_id
                     """
+                    + (" WHERE TRIM(spd.class) = %s" if class_name is not None else "")
+                    + " ORDER BY sd.student_id",
+                    (class_name,) if class_name is not None else (),
                 )
                 return cursor.fetchall()
             except Exception:
@@ -200,7 +201,7 @@ def get_students():
 def get_student_details(student_id: int = Query(...)):
     """Return full details for a single student by ID."""
     try:
-        with db_cursor(database="shivaji_school", dictionary=True) as (cursor, _):
+        with db_cursor(dictionary=True) as (cursor, _):
             try:
                 cursor.execute(
                     """
@@ -211,6 +212,8 @@ def get_student_details(student_id: int = Query(...)):
                         sd.gender,
                         sd.category,
                         sd.blood_group,
+                        EXISTS (SELECT 1 FROM transport_students ts
+                                WHERE ts.student_id = sd.student_id) AS transport_enrolled,
 
                         spd.admission_date,
                         spd.admission_no,
@@ -275,7 +278,7 @@ def update_student(student_id: int, student: Student):
     """Update all fields for an existing student record."""
     validate_class_section(student.class_name, student.section)
     try:
-        with db_cursor(database="shivaji_school", autocommit=False) as (cursor, conn):
+        with db_cursor(autocommit=False) as (cursor, conn):
             try:
                 cursor.execute(
                     "SELECT student_id FROM student_details WHERE student_id = %s",
@@ -470,7 +473,7 @@ def update_student(student_id: int, student: Student):
 def delete_student(student_id: int):
     """Permanently delete a student record by ID."""
     try:
-        with db_cursor(database="shivaji_school", autocommit=False) as (cursor, conn):
+        with db_cursor(autocommit=False) as (cursor, conn):
             try:
                 cursor.execute(
                     "SELECT student_id FROM student_details WHERE student_id = %s",
@@ -479,24 +482,9 @@ def delete_student(student_id: int):
                 if not cursor.fetchone():
                     raise HTTPException(status_code=404, detail="Student not found")
 
-                if ALLOW_DELETE_STUDENT_WITH_FEES:
-                    for table in _NON_CASCADING_STUDENT_TABLES:
-                        cursor.execute(f"DELETE FROM {table} WHERE student_id = %s", (student_id,))
-                else:
-                    # Financial integrity check: Do not delete student if fee payments or waivers exist
-                    cursor.execute("SELECT COUNT(*) AS cnt FROM fee_payments WHERE student_id = %s", (student_id,))
-                    p_row = cursor.fetchone()
-                    has_payments = int(p_row["cnt"] if isinstance(p_row, dict) else p_row[0]) > 0 if p_row else False
-
-                    cursor.execute("SELECT COUNT(*) AS cnt FROM fee_fine_waivers WHERE student_id = %s", (student_id,))
-                    w_row = cursor.fetchone()
-                    has_waivers = int(w_row["cnt"] if isinstance(w_row, dict) else w_row[0]) > 0 if w_row else False
-
-                    if has_payments or has_waivers:
-                        raise HTTPException(
-                            status_code=409,
-                            detail="Cannot delete student with existing financial records (fee payments or fine waivers). Archival is required to preserve financial audit history.",
-                        )
+                for table in _NON_CASCADING_STUDENT_TABLES:
+                    if _row_exists(cursor, table, student_id):
+                        raise HTTPException(409, "This student has linked records and must be archived.")
 
                 cursor.execute(
                     "DELETE FROM student_details WHERE student_id = %s",

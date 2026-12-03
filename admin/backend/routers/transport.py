@@ -24,7 +24,7 @@ router = APIRouter(tags=["Transport"])
 def get_transport_vehicles():
     """Retrieve all transport vehicles along with assigned driver details."""
     try:
-        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
+        with db_cursor(dictionary=True) as (cur, _):
             cur.execute(
                 """
                 SELECT 
@@ -63,7 +63,7 @@ def get_transport_vehicles():
 def add_transport_vehicle(vehicle: TransportVehicle):
     """Add a new transport vehicle."""
     try:
-        with db_cursor(database="shivaji_school") as (cur, _):
+        with db_cursor() as (cur, _):
             cur.execute(
                 """
                 INSERT INTO transport_vehicles (
@@ -95,7 +95,7 @@ def add_transport_vehicle(vehicle: TransportVehicle):
 def delete_transport_vehicle(vehicle_id: int):
     """Delete a transport vehicle by ID."""
     try:
-        with db_cursor(database="shivaji_school") as (cur, _):
+        with db_cursor() as (cur, _):
             cur.execute("DELETE FROM transport_vehicles WHERE vehicle_id = %s", (vehicle_id,))
             if cur.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Vehicle not found")
@@ -143,7 +143,7 @@ def delete_transport_vehicle(vehicle_id: int):
 def get_transport_drivers():
     """Retrieve all transport drivers along with their assigned vehicle info."""
     try:
-        with db_cursor(database="shivaji_school", dictionary=True) as (cur, _):
+        with db_cursor(dictionary=True) as (cur, _):
             cur.execute(
                 """
                 SELECT 
@@ -176,7 +176,7 @@ def get_transport_drivers():
 def add_transport_driver(driver: TransportDriver):
     """Add a new transport driver."""
     try:
-        with db_cursor(database="shivaji_school") as (cur, _):
+        with db_cursor() as (cur, _):
             cur.execute(
                 """
                 INSERT INTO transport_drivers (
@@ -206,7 +206,7 @@ def add_transport_driver(driver: TransportDriver):
 def delete_transport_driver(driver_id: int):
     """Delete a transport driver by ID."""
     try:
-        with db_cursor(database="shivaji_school") as (cur, _):
+        with db_cursor() as (cur, _):
             cur.execute("SELECT driver_id FROM transport_drivers WHERE driver_id = %s", (driver_id,))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Driver not found")
@@ -244,7 +244,7 @@ def delete_transport_driver(driver_id: int):
 def get_transport_students():
     """Retrieve all student transport enrollments joined with student details."""
     try:
-        with db_cursor(database="shivaji_school", dictionary=True) as (cur_admin, _):
+        with db_cursor(dictionary=True) as (cur_admin, _):
             cur_admin.execute(
                 """
                 SELECT 
@@ -271,7 +271,7 @@ def get_transport_students():
         student_ids = [e["student_id"] for e in enrollments]
         format_strings = ",".join(["%s"] * len(student_ids))
 
-        with db_cursor(database="shivaji_school", dictionary=True) as (cur_student, _):
+        with db_cursor(dictionary=True) as (cur_student, _):
             cur_student.execute(
                 f"""
                 SELECT 
@@ -330,7 +330,7 @@ def get_transport_students():
 def enroll_transport_student(enrollment: TransportStudent):
     """Enroll a student in school transport."""
     try:
-        with db_cursor(database="shivaji_school") as (cur, _):
+        with db_cursor() as (cur, _):
             cur.execute(
                 """
                 INSERT INTO transport_students (
@@ -365,7 +365,7 @@ def enroll_transport_student(enrollment: TransportStudent):
 def delete_transport_student(enrollment_id: int):
     """Remove a student transport enrollment by ID."""
     try:
-        with db_cursor(database="shivaji_school") as (cur, _):
+        with db_cursor() as (cur, _):
             cur.execute("DELETE FROM transport_students WHERE enrollment_id = %s", (enrollment_id,))
             if cur.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Student transport enrollment not found")

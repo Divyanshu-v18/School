@@ -6,6 +6,7 @@ Maps to teacher_details, teacher_address, and teacher_personal_details tables.
 from datetime import date
 from typing import Optional
 
+from pydantic import Field
 from models.safe import SafeFormModel
 
 
@@ -16,8 +17,8 @@ class Teacher(SafeFormModel):
     gender: str
     category: str
     blood_group: str
-    phone: str
-    email: str
+    phone: str = Field(pattern=r"^[0-9]{10}$")
+    email: str = Field(max_length=100, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
     # Address
     house_no: Optional[str] = None
@@ -32,4 +33,4 @@ class Teacher(SafeFormModel):
     aadhar_no: str
     qualification: str
     post: str
-    cl: int  # Casual Leave balance
+    cl: int = Field(ge=0)  # Casual Leave balance

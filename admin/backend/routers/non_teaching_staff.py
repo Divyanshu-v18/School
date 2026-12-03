@@ -115,7 +115,7 @@ def _collect_blank_fields(staff: NonTeachingStaffIn) -> list[str]:
 def list_non_teaching_staff():
     """Return all non-teaching staff across the school."""
     try:
-        with db_cursor(database="shivaji_school", dictionary=True) as (cursor, _):
+        with db_cursor(dictionary=True) as (cursor, _):
             staff_list = []
 
             # 1. Non-teaching staff from teacher_details / teacher_personal_details
@@ -218,7 +218,7 @@ def list_non_teaching_staff():
 def get_non_teaching_staff_details(staff_key: str):
     """Retrieve complete profile, address, and employment details for a non-teaching staff member."""
     try:
-        with db_cursor(database="shivaji_school", dictionary=True) as (cursor, _):
+        with db_cursor(dictionary=True) as (cursor, _):
             # Check if this is a driver
             if staff_key.startswith("driver_") or staff_key.startswith("DRV-"):
                 driver_id = int(staff_key.split("_")[-1].replace("DRV-", ""))
@@ -345,7 +345,7 @@ def get_non_teaching_staff_details(staff_key: str):
 def add_non_teaching_staff(staff: NonTeachingStaffIn):
     """Register a new non-teaching staff member."""
     try:
-        with db_cursor(database="shivaji_school", dictionary=True, autocommit=True) as (cursor, _):
+        with db_cursor(dictionary=True, autocommit=True) as (cursor, _):
             # Check uniqueness
             cursor.execute("SELECT teacher_id FROM teacher_details WHERE phone = %s OR email = %s", (staff.phone, staff.email))
             if cursor.fetchone():
@@ -426,7 +426,7 @@ def add_non_teaching_staff(staff: NonTeachingStaffIn):
 def update_non_teaching_staff(staff_key: str, staff: NonTeachingStaffIn):
     """Update details for an existing non-teaching staff member."""
     try:
-        with db_cursor(database="shivaji_school", dictionary=True, autocommit=True) as (cursor, _):
+        with db_cursor(dictionary=True, autocommit=True) as (cursor, _):
             if staff_key.startswith("driver_"):
                 driver_id = int(staff_key.replace("driver_", ""))
                 cursor.execute(
@@ -515,7 +515,7 @@ def update_non_teaching_staff(staff_key: str, staff: NonTeachingStaffIn):
 def delete_non_teaching_staff(staff_key: str):
     """Delete a non-teaching staff member."""
     try:
-        with db_cursor(database="shivaji_school", dictionary=True, autocommit=True) as (cursor, _):
+        with db_cursor(dictionary=True, autocommit=True) as (cursor, _):
             # Financial integrity check: Do not delete staff if salary records exist
             cursor.execute("SELECT COUNT(*) AS cnt FROM salary_payments WHERE staff_key = %s", (staff_key,))
             p_row = cursor.fetchone()

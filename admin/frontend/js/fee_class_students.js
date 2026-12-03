@@ -218,6 +218,7 @@
 
     function openPaymentDialog(info) {
         editing = info;
+        editing.idempotencyKey = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
         dialogError.hidden = true;
         field("paymentDialogTitle").textContent = `Record payment · ${info.label}`;
         field("paymentDialogInfo").textContent = `${info.feeType} (${info.label})`;
@@ -231,7 +232,7 @@
         const waiverSection = field("dialogWaiverSection");
         const waiveCheckbox = field("dialogWaiveFine");
         if (isMonthly && (lateFee > 0 || info.fine > 0)) {
-            waiverSection.hidden = false;
+            waiverSection.hidden = window.getAdminSession()?.user?.role !== "admin";
             waiveCheckbox.checked = Boolean(info.fineWaived);
         } else {
             waiverSection.hidden = true;
@@ -299,7 +300,7 @@
                 li.style.display = "flex";
                 li.style.justifyContent = "space-between";
                 const isRev = p.status === "Reversed" || p.is_reversed;
-                li.innerHTML = `<span>${formatDate(p.payment_date)} · ${p.payment_mode || 'Cash'}: <strong>${money(p.amount_paid)}</strong>${isRev ? ' <span style="color:#c55a52;">(Reversed)</span>' : ''}</span>`;
+                li.textContent = `${formatDate(p.payment_date)} · ${p.payment_mode || "Cash"}: ${money(p.amount_paid)}${isRev ? " (Reversed)" : ""}`;
                 txnsList.appendChild(li);
             });
         } else {
@@ -331,7 +332,6 @@
         event.preventDefault();
         if (!editing || !currentStudent) return;
         const status = field("paymentStatus").value;
-        const idempKey = "idemp_" + Date.now() + "_" + Math.random().toString(36).slice(2, 9);
         const isMonthly = Boolean(editing.period && editing.period !== "ALL" && !editing.period.startsWith("ALL"));
         const body = {
             academic_year: currentYear,
@@ -344,7 +344,7 @@
             payment_date: status === "Pending" ? null : field("paymentDate").value || null,
             payment_mode: status === "Pending" ? null : field("paymentMode").value,
             remarks: status === "Pending" ? null : field("paymentRemarks").value.trim() || null,
-            idempotency_key: idempKey,
+            idempotency_key: editing.idempotencyKey,
             waive_fine: (isMonthly && !field("dialogWaiverSection").hidden) ? field("dialogWaiveFine").checked : null,
         };
         const saveButton = field("paymentSave");
@@ -535,7 +535,7 @@
             const frequency = `${frequencyLabels[fee.frequency] || fee.frequency}${fee.installments > 1 ? ` · ${money(fee.unit_amount)} × ${fee.installments}` : ""}`;
             
             const nameCell = document.createElement("td");
-            nameCell.innerHTML = fee.is_historical ? `${fee.fee_type} <span style="font-size:11px;color:#8b6b23;background:#faf3e0;padding:1px 5px;border-radius:3px;margin-left:4px;">Archived</span>` : fee.fee_type;
+            nameCell.textContent = fee.is_historical ? `${fee.fee_type} (Archived)` : fee.fee_type;
             row.appendChild(nameCell);
 
             [frequency, money(fee.total_amount), money(fee.paid_amount),

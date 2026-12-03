@@ -14,7 +14,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Teachers"])
 
-ALLOW_DELETE_TEACHER_WITH_SALARY = True   # TRIAL ONLY. Set to False to restore the salary-record protection.
 _TEACHER_STAFF_KEY_TABLES = ("salary_payments", "salary_staff_components", "salary_staff_payment_profiles")
 
 
@@ -50,7 +49,7 @@ def _set_staff_directory_type(cursor, teacher_id: int, staff_type: str) -> None:
 def add_teacher(teacher: Teacher):
     """Add a new teacher along with address and personal details."""
     try:
-        with db_cursor(database="shivaji_school", autocommit=False) as (cursor, conn):
+        with db_cursor(autocommit=False) as (cursor, conn):
             try:
                 cursor.execute(
                     """
@@ -139,7 +138,7 @@ def add_teacher(teacher: Teacher):
 def get_teachers():
     """Return a summarized list of all teachers (id, name, phone, post)."""
     try:
-        with db_cursor(database="shivaji_school", dictionary=True) as (cursor, _):
+        with db_cursor(dictionary=True) as (cursor, _):
             try:
                 cursor.execute(
                     """
@@ -185,7 +184,7 @@ def get_teachers():
 def get_teacher_details(teacher_id: int = Query(...)):
     """Return full details for a single teacher by ID."""
     try:
-        with db_cursor(database="shivaji_school", dictionary=True) as (cursor, _):
+        with db_cursor(dictionary=True) as (cursor, _):
             try:
                 cursor.execute(
                     """
@@ -252,7 +251,7 @@ def get_teacher_details(teacher_id: int = Query(...)):
 def get_teacher_academic(teacher_id: int):
     """Return academic details, assigned classes, subjects, and timetable for a teacher."""
     try:
-        with db_cursor(database="shivaji_school", dictionary=True) as (cursor, _):
+        with db_cursor(dictionary=True) as (cursor, _):
             try:
                 cursor.execute(
                     """
@@ -353,7 +352,7 @@ def get_teacher_salary(teacher_id: int):
     The numbers come from the Salary module (Salary Structure and Payment Records).
     """
     try:
-        with db_cursor(database="shivaji_school", dictionary=True) as (cursor, _):
+        with db_cursor(dictionary=True) as (cursor, _):
             return get_teacher_salary_view(cursor, teacher_id)
     except HTTPException:
         raise
@@ -366,7 +365,7 @@ def get_teacher_salary(teacher_id: int):
 def update_teacher(teacher_id: int, teacher: Teacher):
     """Update all fields for an existing teacher record."""
     try:
-        with db_cursor(database="shivaji_school", autocommit=False) as (cursor, conn):
+        with db_cursor(autocommit=False) as (cursor, conn):
             try:
                 cursor.execute(
                     "SELECT teacher_id FROM teacher_details WHERE teacher_id = %s",
@@ -471,7 +470,7 @@ def update_teacher(teacher_id: int, teacher: Teacher):
 def delete_teacher(teacher_id: int):
     """Permanently delete a teacher record by ID."""
     try:
-        with db_cursor(database="shivaji_school", autocommit=False) as (cursor, conn):
+        with db_cursor(autocommit=False) as (cursor, conn):
             try:
                 cursor.execute(
                     "SELECT teacher_id FROM teacher_details WHERE teacher_id = %s",
@@ -482,24 +481,13 @@ def delete_teacher(teacher_id: int):
 
                 # Financial integrity check: Do not delete teacher if salary records exist
                 staff_key = f"teacher_{teacher_id}"
-                if ALLOW_DELETE_TEACHER_WITH_SALARY:
-                    for table in _TEACHER_STAFF_KEY_TABLES:
-                        cursor.execute(f"DELETE FROM {table} WHERE staff_key = %s", (staff_key,))
-                    cursor.execute("DELETE FROM teacher_attendance WHERE teacher_id = %s", (teacher_id,))
-                else:
-                    cursor.execute("SELECT COUNT(*) AS cnt FROM salary_payments WHERE staff_key = %s", (staff_key,))
-                    p_row = cursor.fetchone()
-                    has_payments = int(p_row["cnt"] if isinstance(p_row, dict) else p_row[0]) > 0 if p_row else False
-
-                    cursor.execute("SELECT COUNT(*) AS cnt FROM salary_staff_components WHERE staff_key = %s", (staff_key,))
-                    c_row = cursor.fetchone()
-                    has_components = int(c_row["cnt"] if isinstance(c_row, dict) else c_row[0]) > 0 if c_row else False
-
-                    if has_payments or has_components:
-                        raise HTTPException(
-                            status_code=409,
-                            detail="Cannot delete teacher with existing salary records or salary structures. Preserving financial history is required.",
-                        )
+                for table in _TEACHER_STAFF_KEY_TABLES:
+                    cursor.execute(f"SELECT 1 FROM {table} WHERE staff_key = %s LIMIT 1", (staff_key,))
+                    if cursor.fetchone():
+                        raise HTTPException(409, "This teacher has payroll records and must be archived.")
+                cursor.execute("SELECT 1 FROM teacher_attendance WHERE teacher_id = %s LIMIT 1", (teacher_id,))
+                if cursor.fetchone():
+                    raise HTTPException(409, "This teacher has attendance history and must be archived.")
 
                 cursor.execute(
                     "DELETE FROM teacher_details WHERE teacher_id = %s",

@@ -96,6 +96,7 @@ async function loadStudent() {
             gender: student.gender,
             category: student.category,
             bloodGroup: student.blood_group,
+            transport: student.transport_enrolled ? "Enrolled" : "Not enrolled",
             admissionDate: student.admission_date,
             admissionNo: student.admission_no,
             aadharLastFour: student.aadhar_no_last_four,

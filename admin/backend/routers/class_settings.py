@@ -19,7 +19,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/settings/classes", tags=["Settings"])
 
-DB = "shivaji_school"
 
 # (table, class column, section column or None). A class or section that appears
 # in any of these cannot be deleted. Add a line when you build a new feature
@@ -168,7 +167,7 @@ def _usage_summary(cursor, class_name, class_id=None, section=None):
 # ------------------------------------------- used by other routers (students...)
 
 def get_classes():
-    with db_cursor(database=DB, dictionary=True) as (cursor, _):
+    with db_cursor(dictionary=True) as (cursor, _):
         return _load(cursor)
 
 
@@ -210,7 +209,7 @@ def add_class(body: ClassIn):
     sections = sorted({_norm_section(s) for s in body.sections})
 
     try:
-        with db_cursor(database=DB, dictionary=True, autocommit=False) as (cursor, conn):
+        with db_cursor(dictionary=True, autocommit=False) as (cursor, conn):
             cursor.execute("SELECT id FROM classes WHERE name = %s", (name,))
             if cursor.fetchone():
                 raise HTTPException(status_code=409, detail=f"Class {name} already exists.")
@@ -243,7 +242,7 @@ def add_section(class_name: str, body: SectionIn):
     section = _norm_section(body.section)
 
     try:
-        with db_cursor(database=DB, dictionary=True, autocommit=False) as (cursor, conn):
+        with db_cursor(dictionary=True, autocommit=False) as (cursor, conn):
             cls = _get_class(cursor, class_name, lock=True)
             cursor.execute(
                 "SELECT id FROM class_sections WHERE class_id = %s AND section = %s",
@@ -275,7 +274,7 @@ def delete_section(class_name: str, section: str):
     section = _norm_section(section)
 
     try:
-        with db_cursor(database=DB, dictionary=True, autocommit=False) as (cursor, conn):
+        with db_cursor(dictionary=True, autocommit=False) as (cursor, conn):
             cls = _get_class(cursor, class_name, lock=True)
             cursor.execute(
                 "SELECT id FROM class_sections WHERE class_id = %s AND section = %s",
@@ -309,7 +308,7 @@ def delete_class(class_name: str):
     class_name = _norm_class(class_name)
 
     try:
-        with db_cursor(database=DB, dictionary=True, autocommit=False) as (cursor, conn):
+        with db_cursor(dictionary=True, autocommit=False) as (cursor, conn):
             cls = _get_class(cursor, class_name, lock=True)
 
             in_use = _usage_summary(cursor, class_name, class_id=cls["id"])
