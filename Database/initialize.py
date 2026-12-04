@@ -1,4 +1,4 @@
-"""Create a new local MySQL database from the consolidated dump's table definitions."""
+"""Create a new local MySQL database from the schema-only baseline."""
 
 import argparse
 import sys
@@ -6,47 +6,32 @@ from getpass import getpass
 from pathlib import Path
 import re
 
-import mysql.connector
 
 SCHEMA = Path(__file__).with_name("FInal.sql")
+# Accept only the SHOW CREATE TABLE format used by the distributable baseline.
 TABLE = re.compile(
-    r"^CREATE TABLE `(\w+)` \(\n(?:  [^;\n]+\n)+\) ENGINE=InnoDB [^;\n]+;",
-    re.MULTILINE,
-)
-# These mysqldump records are never sent to MySQL.
-IGNORED = re.compile(
-    r"^(?:--|INSERT INTO `|DROP TABLE IF EXISTS `|LOCK TABLES `|UNLOCK TABLES;"
-    r"|CREATE DATABASE |USE `|SET (?:@@|@)|/\*!\d+ (?:SET |ALTER TABLE `\w+` (?:EN|DIS)ABLE KEYS))",
-    re.IGNORECASE,
+    r"CREATE TABLE `(\w+)` \(\n"
+    r"(?:  (?:`\w+` |PRIMARY KEY |UNIQUE KEY |KEY |CONSTRAINT `)[^;\n]+\n)+"
+    r"\) ENGINE=InnoDB DEFAULT CHARSET=\w+(?: COLLATE=\w+)?;"
 )
 
 
-def baseline_parts():
-    source = SCHEMA.read_text(encoding="utf-8")
-    base, marker, upgrade = source.partition("-- A21 staff identity upgrade\n")
-    if not marker:
-        raise ValueError("Missing consolidated staff schema definitions.")
-    return base, upgrade
-
-
-def ordered_definitions():
-    base, upgrade = baseline_parts()
-    source = base
+def ordered_definitions(source=None):
+    if source is None:
+        source = SCHEMA.read_text(encoding="utf-8")
+    if any(marker in source for marker in ("/*", "--", "#")):
+        raise ValueError("Comments and executable dump directives are not permitted.")
     tables = {}
-    for match in TABLE.finditer(source):
-        name = match[1]
-        if name in tables:
-            raise ValueError(f"Duplicate definition for {name}")
-        tables[name] = match[0]
-    if not tables or any(
-        line.strip() and not IGNORED.match(line)
-        for line in TABLE.sub("", source).splitlines()
-    ):
-        raise ValueError("Unrecognized schema format. Review the dump before initializing.")
-    staff_tables = {match[1]: match[0] for match in TABLE.finditer(upgrade)}
-    if set(staff_tables) != {"staff_employees", "staff_attendance"} or tables.keys() & staff_tables.keys():
-        raise ValueError("Invalid staff table definitions in the consolidated schema.")
-    tables.update(staff_tables)
+    for statement in source.strip().split(";"):
+        if not statement.strip():
+            continue
+        ddl = statement.strip() + ";"
+        match = TABLE.fullmatch(ddl)
+        if not match or match[1] in tables:
+            raise ValueError("Expected unique CREATE TABLE definitions only.")
+        tables[match[1]] = ddl
+    if not tables:
+        raise ValueError("Empty school schema.")
     ordered = {}
     while len(ordered) < len(tables):
         previous = len(ordered)
@@ -60,6 +45,8 @@ def ordered_definitions():
 
 
 def main():
+    import mysql.connector
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket", required=True, type=Path)
     parser.add_argument("--user", required=True)
@@ -80,18 +67,6 @@ def main():
         db.database = args.database
         for ddl in tables.values():
             cur.execute(ddl)
-        # Fresh databases contain no legacy identities. Apply only the three
-        # reviewed payroll references after all referenced tables exist.
-        references = re.findall(
-            r"^ALTER TABLE salary_(?:payments|staff_components|staff_payment_profiles) "
-            r"ADD CONSTRAINT fk_salary_\w+ FOREIGN KEY \(staff_key\) "
-            r"REFERENCES staff_employees\(staff_key\) ON DELETE RESTRICT;$",
-            baseline_parts()[1], re.MULTILINE,
-        )
-        if len(references) != 3:
-            raise ValueError("Incomplete payroll references in the consolidated schema.")
-        for statement in references:
-            cur.execute(statement)
         sys.path.insert(0, str(SCHEMA.parents[1] / "admin/backend"))
         from services.fee_defaults import startup_defaults
         startup_defaults(cur)

@@ -3,6 +3,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from mysql.connector import pooling
 import argparse
+import re
 import mysql.connector
 parser = argparse.ArgumentParser(description="Verify A21 on a dedicated disposable MySQL instance.")
 parser.add_argument("--socket", type=Path, required=True)
@@ -16,6 +17,8 @@ with mysql.connector.connect(unix_socket=socket,user="root") as conn, conn.curso
     conn.database = name
     for table, ddl in ordered_definitions().items():
         if table not in ("staff_employees","staff_attendance"):
+            # Reconstruct the pre-A21 payroll schema for the migration fixture.
+            ddl = re.sub(r",\n  CONSTRAINT `fk_salary_(?:payment|component|profile)_employee` FOREIGN KEY [^\n,]+", "", ddl)
             cur.execute(ddl)
     cur.execute("""INSERT INTO teacher_details(teacher_id,full_name,date_of_birth,gender,category,blood_group,phone,email)
         VALUES(81,'Fixture teacher','1990-01-01','Other','General','O+','1234567881','teacher@example.invalid'),

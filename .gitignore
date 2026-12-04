@@ -23,14 +23,15 @@ __pycache__/
 *.sql.bz2
 *.tar.gz
 
-# Allow only explicitly reviewed SQL files (review before committing)
-!/Database/school_admin.sql
-!/Database/teacher_details.sql
-!/Database/student_details.sql
-!/Database/add_rbac_accounts.sql
-!/Database/demo_student.sql
-!/Database/migrate_to_school_management.sql
-
+# New SQL exports are private unless explicitly reviewed as the schema baseline.
+*.[sS][qQ][lL]
+!/Database/FInal.sql
+*.sql.xz
+*.sql.zst
+*.sql.gzip
+*.sqlite
+*.sqlite3
+**/backups/
 # Local backups and audit artifacts
 /backup/
 /reports/
