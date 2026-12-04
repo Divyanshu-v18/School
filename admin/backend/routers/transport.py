@@ -314,6 +314,7 @@ def get_transport_students():
                     "vehicle_id": e["vehicle_id"],
                     "vehicle_number": e["vehicle_number"] or "Unassigned",
                     "vehicle_type": e["vehicle_type"] or "",
+                    "assignment_contact": e["emergency_contact"],
                     "emergency_contact": (
                         e["emergency_contact"]
                         or s_info.get("father_phone")
@@ -333,30 +334,51 @@ def get_transport_students():
         )
 
 
+@router.get("/transport/students/{student_id}")
+def student_assignment(student_id: int):
+    with db_cursor(dictionary=True) as (cur, _):
+        cur.execute("SELECT route_name, pickup_drop_stop, vehicle_id, emergency_contact FROM transport_students WHERE student_id=%s", (student_id,))
+        return cur.fetchone()
+
+
+def save_assignment(cur, student_id, enrollment):
+    cur.execute("SELECT student_id FROM student_details WHERE student_id=%s FOR UPDATE", (student_id,))
+    if not cur.fetchone():
+        raise HTTPException(404, "Student not found")
+    if enrollment is None:
+        cur.execute("DELETE FROM transport_students WHERE student_id=%s", (student_id,))
+        return
+    if enrollment.vehicle_id is not None:
+        cur.execute("SELECT vehicle_id FROM transport_vehicles WHERE vehicle_id=%s FOR UPDATE", (enrollment.vehicle_id,))
+        if not cur.fetchone():
+            raise HTTPException(422, "Selected vehicle no longer exists")
+    cur.execute(
+        """
+        INSERT INTO transport_students (
+            student_id, route_name, pickup_drop_stop, vehicle_id, emergency_contact
+        ) VALUES (%s, %s, %s, %s, %s)
+        ON DUPLICATE KEY UPDATE
+            route_name = VALUES(route_name),
+            pickup_drop_stop = VALUES(pickup_drop_stop),
+            vehicle_id = VALUES(vehicle_id),
+            emergency_contact = VALUES(emergency_contact)
+        """,
+        (
+            student_id,
+            enrollment.route_name.strip(),
+            enrollment.pickup_drop_stop.strip(),
+            enrollment.vehicle_id if enrollment.vehicle_id else None,
+            enrollment.emergency_contact.strip() if enrollment.emergency_contact else None,
+        ),
+    )
+
+
 @router.post("/transport/students")
 def enroll_transport_student(enrollment: TransportStudent):
     """Enroll a student in school transport."""
     try:
         with db_cursor() as (cur, _):
-            cur.execute(
-                """
-                INSERT INTO transport_students (
-                    student_id, route_name, pickup_drop_stop, vehicle_id, emergency_contact
-                ) VALUES (%s, %s, %s, %s, %s)
-                ON DUPLICATE KEY UPDATE
-                    route_name = VALUES(route_name),
-                    pickup_drop_stop = VALUES(pickup_drop_stop),
-                    vehicle_id = VALUES(vehicle_id),
-                    emergency_contact = VALUES(emergency_contact)
-                """,
-                (
-                    enrollment.student_id,
-                    enrollment.route_name.strip(),
-                    enrollment.pickup_drop_stop.strip(),
-                    enrollment.vehicle_id if enrollment.vehicle_id else None,
-                    enrollment.emergency_contact.strip() if enrollment.emergency_contact else None,
-                ),
-            )
+            save_assignment(cur, enrollment.student_id, enrollment)
             return {"message": "Student transport enrollment saved successfully"}
     except HTTPException:
         raise

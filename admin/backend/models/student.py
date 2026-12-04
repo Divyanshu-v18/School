@@ -10,6 +10,9 @@ from typing import Optional
 from models.safe import SafeFormModel
 
 
+from models.transport import TransportAssignment
+
+
 class Student(SafeFormModel):
     # Basic identity
     full_name: str
@@ -42,3 +45,7 @@ class Student(SafeFormModel):
     street: str
     city: str
     state: str
+
+
+class StudentUpdate(Student):
+    transport: Optional[TransportAssignment] = None

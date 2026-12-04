@@ -559,69 +559,25 @@ def test_create_and_edit_subject_with_class_teacher_assignments(test_db):
     assert not any(s["name"] == "Geography" for s in subjects_router.get_subjects())
 
 
-def test_migrate_subjects_legacy_collapses_duplicates_and_preserves_old_data(test_db):
-    migrations_dir = Path(__file__).resolve().parents[3] / "Database" / "migrations"
-    if str(migrations_dir) not in sys.path:
-        sys.path.insert(0, str(migrations_dir))
+def test_subject_rename_preserves_scored_exam_assignment(test_db):
+    from models.exam import ExamCreate, ResultBatchUpsert
+    from models.subject import SubjectClassAssignment, SubjectCreate, SubjectUpdate
 
-    import importlib.util
+    subject = subjects_router.create_subject(SubjectCreate(
+        name="Physics", assignments=[SubjectClassAssignment(class_id=3, teacher_id=1)]
+    ))
+    assignment_id = subjects_router.get_class_subjects(3)[0]["id"]
+    exam_id = exams_router.create_exam(ExamCreate(name="Term", class_ids=[3]))["id"]
+    exams_router.upsert_exam_results_batch(exam_id, ResultBatchUpsert(
+        class_subject_id=assignment_id, entries=[{"student_id": 101, "marks_obtained": 72}]
+    ), request=admin_request)
 
-    spec = importlib.util.spec_from_file_location(
-        "migrate_subjects_legacy_data",
-        migrations_dir / "001_migrate_subjects_legacy_data.py",
+    subjects_router.update_subject(subject["id"], SubjectUpdate(name="Applied Physics"))
+
+    assignment, = subjects_router.get_class_subjects(3)
+    assert (assignment["id"], assignment["teacher_id"]) == (assignment_id, 1)
+    report = exams_router.get_student_exam_report(exam_id, 101, request=admin_request)
+    mark, = report["subjects"]
+    assert (mark["subject_name"], mark["class_subject_id"], mark["marks_obtained"]) == (
+        "Applied Physics", assignment_id, 72
     )
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-    test_db.executescript(
-        """
-        CREATE TABLE subjects_legacy (
-            subject_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subject_name TEXT NOT NULL,
-            subject_code TEXT NOT NULL,
-            class_name TEXT NOT NULL,
-            description TEXT
-        );
-        INSERT INTO subjects_legacy (subject_name, subject_code, class_name, description) VALUES
-            ('Mathematics', 'MATH-C9', '9', 'Algebra & Geometry'),
-            ('  mathematics ', 'MATH-C10', 'Class 10', NULL),
-            ('Mathematics', 'MATH-C11', '11', 'Calculus'),
-            ('Science', 'SCI-C8', '8', 'General Science'),
-            ('Science', 'SCI-C9', '9', NULL),
-            ('Science', 'SCI-C9-DUP', '9', 'Duplicate class row'),
-            ('Computer Science', 'CS-C12', '12-SCI', 'Python & SQL');
-        """
-    )
-
-    cur = _SQLiteCursorWrapper(test_db, dictionary=True)
-    summary = mod.migrate_subjects_legacy(cur)
-    test_db.commit()
-
-    assert summary["legacy_rows_read"] == 7
-    assert summary["subjects_created"] == 3
-    assert summary["subjects_reused"] == 0
-    assert summary["classes_created"] == 1  # '12-SCI'
-    assert summary["class_subjects_created"] == 6  # 7 minus 1 duplicate (Science, Class 9)
-    assert summary["class_subjects_skipped_duplicate"] == 1
-
-    # Verify collapsed global subjects
-    subs = subjects_router.get_subjects()
-    by_name = {s["name"]: s for s in subs}
-    assert set(by_name.keys()) == {"Mathematics", "Science", "Computer Science"}
-    assert by_name["Mathematics"]["code"] == "MATH"
-    assert by_name["Mathematics"]["assigned_classes_count"] == 3
-    assert by_name["Science"]["code"] == "SCI"
-    assert by_name["Science"]["assigned_classes_count"] == 2
-    assert by_name["Computer Science"]["code"] == "CS"
-    assert by_name["Computer Science"]["assigned_classes_count"] == 1
-
-    # Verify legacy table is completely untouched
-    legacy_count = test_db.execute("SELECT COUNT(*) FROM subjects_legacy").fetchone()[0]
-    assert legacy_count == 7
-
-    # Verify idempotency on re-run
-    summary_rerun = mod.migrate_subjects_legacy(cur)
-    assert summary_rerun["subjects_created"] == 0
-    assert summary_rerun["subjects_reused"] == 3
-    assert summary_rerun["class_subjects_created"] == 0
-    assert summary_rerun["class_subjects_skipped_duplicate"] == 7

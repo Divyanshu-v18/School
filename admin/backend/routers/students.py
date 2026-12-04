@@ -10,7 +10,8 @@ from rbac import teacher_scope
 from fastapi import Request, APIRouter, HTTPException, Query
 from database import db_cursor
 from mysql.connector import IntegrityError
-from models.student import Student
+from models.student import Student, StudentUpdate
+from routers.transport import save_assignment
 from routers.class_settings import validate_class_section
 
 import logging
@@ -286,7 +287,7 @@ def get_student_details(student_id: int = Query(...)):
 
 
 @router.put("/students/{student_id}")
-def update_student(student_id: int, student: Student):
+def update_student(student_id: int, student: StudentUpdate):
     """Update all fields for an existing student record."""
     validate_class_section(student.class_name, student.section)
     try:
@@ -456,6 +457,8 @@ def update_student(student_id: int, student: Student):
                         ),
                     )
 
+                if "transport" in student.model_fields_set:
+                    save_assignment(cursor, student_id, student.transport)
                 conn.commit()
                 return {"message": "Student updated successfully"}
 
