@@ -36,6 +36,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const SESSION_STORAGE_KEY = "abc_school_session";
     const REMEMBERED_USER_KEY = "abc_school_remembered_user";
+    let lockoutTimer = null;
 
     const ROLE_PRESETS = {
         admin: {
@@ -232,10 +233,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     setLoading(false);
 
                     if (response.status === 429) {
-                        showAlert(
-                            "Too many failed login attempts. Please try again later.",
-                            "error"
-                        );
+                        showLockoutCountdown(data.detail);
                     } else if (response.status === 401) {
                         showAlert(
                             "Invalid username or password.",
@@ -404,7 +402,43 @@ document.addEventListener("DOMContentLoaded", () => {
         alertMessage.textContent = String(message);
     }
 
+    function showLockoutCountdown(detail) {
+        if (lockoutTimer) {
+            clearInterval(lockoutTimer);
+            lockoutTimer = null;
+        }
+        const seconds = Number(detail?.retry_after_seconds);
+        if (!Number.isFinite(seconds) || seconds <= 0) {
+            showAlert("This account is temporarily locked. Try again later.", "error");
+            return;
+        }
+        let remaining = Math.ceil(seconds);
+        const render = () => {
+            const minutes = Math.floor(remaining / 60);
+            const secs = remaining % 60;
+            showAlert(
+                `This account is temporarily locked. Try again in ${minutes}m ${String(secs).padStart(2, "0")}s.`,
+                "error"
+            );
+        };
+        render();
+        lockoutTimer = setInterval(() => {
+            remaining -= 1;
+            if (remaining <= 0) {
+                clearInterval(lockoutTimer);
+                lockoutTimer = null;
+                showAlert("The lockout has expired. You may try again.", "error");
+                return;
+            }
+            render();
+        }, 1000);
+    }
+
     function hideAlert() {
+        if (lockoutTimer) {
+            clearInterval(lockoutTimer);
+            lockoutTimer = null;
+        }
         if (loginAlert) {
             loginAlert.className = "login-alert";
         }

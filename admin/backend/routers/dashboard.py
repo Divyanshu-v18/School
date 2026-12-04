@@ -41,6 +41,9 @@ def get_dashboard_stats():
     """Retrieve aggregated counts, metrics, and recent activity for the dashboard."""
     try:
         with db_cursor(dictionary=True) as (cur_s, _):
+            cur_s.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            cur_s.execute("SET TRANSACTION READ ONLY")
+            cur_s.execute("START TRANSACTION WITH CONSISTENT SNAPSHOT")
             cur_s.execute(
                 "SELECT COUNT(*) AS total_students FROM student_details"
             )
@@ -51,15 +54,15 @@ def get_dashboard_stats():
             )
             total_classes = cur_s.fetchone()["total_classes"]
 
-        with db_cursor(dictionary=True) as (cur_t, _):
+            cur_t = cur_s
             cur_t.execute(
                 "SELECT COUNT(*) AS total_teachers FROM staff_employees WHERE category='teaching'"
             )
             total_teachers = cur_t.fetchone()["total_teachers"]
 
-        today = datetime.now(IST).date()
+            today = datetime.now(IST).date()
 
-        with db_cursor(dictionary=True) as (cur_a, _):
+            cur_a = cur_s
             cur_a.execute(
                 "SELECT status, COUNT(*) AS count "
                 "FROM attendance WHERE date = %s GROUP BY status",
@@ -134,9 +137,9 @@ def get_dashboard_stats():
             )
             upcoming_events = cur_a.fetchall()
 
-        from routers.fees import get_fee_overview, _default_academic_year
-        fee_year=_default_academic_year()
-        fee_summary=get_fee_overview(fee_year)["summary"]
+            from routers.fees import fee_overview_from_cursor, _default_academic_year
+            fee_year = _default_academic_year()
+            fee_summary = fee_overview_from_cursor(cur_s, fee_year)["summary"]
         return {
             "fee_academic_year":fee_year, "fee_summary":fee_summary,
             "total_students": total_students,

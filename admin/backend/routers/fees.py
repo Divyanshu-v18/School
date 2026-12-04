@@ -333,7 +333,12 @@ def get_fee_overview(
     academic_year: str = Query(default_factory=_default_academic_year),
 ):
     with db_cursor(dictionary=True) as (cur, _):
-        states = _school(cur, _valid_year(academic_year))
+        return fee_overview_from_cursor(cur, academic_year)
+
+
+def fee_overview_from_cursor(cur, academic_year):
+    """Calculate the existing overview using the caller's read transaction."""
+    states = _school(cur, _valid_year(academic_year))
     t = _totals(states)
     months = {_month_start(int(academic_year[:4]), i): Decimal(0) for i in range(12)}
     statuses = {"Paid": 0, "Partial": 0, "Pending": 0}

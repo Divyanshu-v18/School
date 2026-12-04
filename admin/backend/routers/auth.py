@@ -1,13 +1,13 @@
 """Authentication, database-backed sessions, and account management."""
 import base64
 import hashlib
+from ipaddress import ip_address
 import logging
 import os
 from pathlib import Path
 import secrets
 import time
-from collections import defaultdict, deque
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from dotenv import load_dotenv
@@ -67,8 +67,63 @@ if SESSION_COOKIE_SAMESITE not in {"lax", "strict", "none"}:
 if SESSION_COOKIE_SAMESITE == "none" and not SESSION_COOKIE_SECURE:
     raise RuntimeError("SESSION_COOKIE_SAMESITE=none requires SESSION_COOKIE_SECURE=true.")
 
-LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW_SECONDS = 5, 15 * 60
-LOGIN_ATTEMPTS = defaultdict(deque)
+# Account lockout policy.  State is stored in app_login_attempts; these
+# constants are only policy, never mutable authentication state.
+LOCKOUT_SECONDS = {
+    3: 5 * 60,
+    5: 30 * 60,
+    7: 3 * 60 * 60,
+    9: 12 * 60 * 60,
+    10: 24 * 60 * 60,
+}
+
+
+def _lockout_seconds(failed_attempts: int) -> int:
+    """Return the lock duration triggered by this cumulative failure count."""
+    if failed_attempts >= 11:
+        return 24 * 60 * 60
+    return LOCKOUT_SECONDS.get(failed_attempts, 0)
+
+
+def _utc_now() -> datetime:
+    """Return a naive UTC datetime suitable for MySQL DATETIME columns."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _ensure_login_state(cur, user_id: int, *, lock: bool = False) -> dict:
+    """Create and read one durable state row for an existing account."""
+    cur.execute(
+        """INSERT INTO app_login_attempts (user_id)
+           VALUES (%s)
+           ON DUPLICATE KEY UPDATE user_id = user_id""",
+        (user_id,),
+    )
+    cur.execute(
+        """SELECT user_id, failed_attempts, locked_until, last_failed_at
+           FROM app_login_attempts WHERE user_id=%s"""
+        + (" FOR UPDATE" if lock else ""),
+        (user_id,),
+    )
+    state = cur.fetchone()
+    if not state:
+        raise HTTPException(503, "Authentication service is temporarily unavailable.")
+    return state
+
+
+def _lockout_error(state: dict, now: datetime) -> HTTPException | None:
+    locked_until = state.get("locked_until")
+    if not locked_until or locked_until <= now:
+        return None
+    remaining = max(1, int((locked_until - now).total_seconds()))
+    return HTTPException(
+        status_code=429,
+        detail={
+            "message": "This account is temporarily locked. Try again later.",
+            "retry_after_seconds": remaining,
+            "retry_at": locked_until.isoformat() + "Z",
+        },
+        headers={"Retry-After": str(remaining)},
+    )
 
 class LoginRequest(BaseModel):
     username: str = Field(min_length=3, max_length=255)
@@ -106,15 +161,6 @@ def _db_user(username: str):
         logger.exception("Database error while retrieving user account")
         raise HTTPException(503, "Authentication service is temporarily unavailable.") from exc
 
-def _create_db_session(user: dict, token: str) -> None:
-    try:
-        with db_cursor() as (cur, _):
-            cur.execute("DELETE FROM app_sessions WHERE expires_at <= UTC_TIMESTAMP()")
-            cur.execute("INSERT INTO app_sessions (user_id, token_hash, expires_at) VALUES (%s,%s,%s)", (user["user_id"], _token_hash(token), datetime.utcnow() + timedelta(seconds=SESSION_EXPIRATION_SECONDS)))
-    except Exception as exc:
-        logger.exception("Database error while creating user session")
-        raise HTTPException(503, "Authentication service is temporarily unavailable.") from exc
-
 def get_authenticated_user(
     authorization: Optional[str] = None,
     session_cookie: Optional[str] = None,
@@ -150,27 +196,164 @@ def require_admin_session(request: Request, authorization: Optional[str] = Heade
 
 @router.post("/login")
 def login(req: LoginRequest, request: Request, response: Response):
-    ip, now = (request.client.host if request.client else "unknown"), time.time(); attempts = LOGIN_ATTEMPTS[ip]
-    while attempts and now - attempts[0] >= LOGIN_RATE_WINDOW_SECONDS: attempts.popleft()
-    if len(attempts) >= LOGIN_RATE_LIMIT: raise HTTPException(429, "Too many failed login attempts. Try again later.")
-    username = req.username.strip().lower(); account = _db_user(username)
-    valid = bool(account and account["is_active"] and _verify_password(req.password, account["password_hash"]))
-    if not valid: attempts.append(now); raise HTTPException(401, "Invalid username or password.")
-    if req.role and req.role.lower() != account["role"]: attempts.append(now); raise HTTPException(403, "This account does not have the selected role.")
-    LOGIN_ATTEMPTS.pop(ip, None); token = "session_" + secrets.token_urlsafe(32)
-    user = {"id": account["user_id"], "username": account["username"], "role": account["role"], "name": account["display_name"], "avatar": account["display_name"][:2].upper()}
-    _create_db_session(account, token)
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=token,
-        max_age=SESSION_EXPIRATION_SECONDS,
-        httponly=True,
-        secure=SESSION_COOKIE_SECURE,
-        samesite=SESSION_COOKIE_SAMESITE,
-        path="/",
-    )
-    # The raw token is intentionally never exposed to browser JavaScript.
-    return {"success": True, "user": user, "expires_in": SESSION_EXPIRATION_SECONDS}
+    username = req.username.strip().lower()
+    account = _db_user(username)
+    # ASGI client is resolved by the server's trusted-proxy configuration.
+    try:
+        peer = str(ip_address(request.client.host)) if request.client else None
+    except ValueError:
+        peer = None
+    agent = request.headers.get("user-agent", "")[:1024].lower()
+    def label(options):
+        return next((name for marker, name in options if marker in agent), "Unknown")
+    os_label = label([("android","Android"), ("iphone","iOS"), ("ipad","iOS"),
+                      ("windows","Windows"), ("mac os","macOS"), ("linux","Linux")])
+    browser = label([("edg/","Edge"), ("firefox/","Firefox"), ("chrome/","Chrome"),
+                     ("safari/","Safari")])
+    device = label([("ipad","Tablet"), ("tablet","Tablet"), ("mobile","Mobile"),
+                    ("windows","Desktop"), ("macintosh","Desktop"), ("x11","Desktop")])
+
+    def audit(cur, status, failures=0, duration=0, until=None):
+        cur.execute("""INSERT INTO login_attempt_logs
+            (user_id, attempted_username, attempted_at, ip_address, operating_system,
+             browser, device, status, failed_attempts, lock_seconds, locked_until)
+            VALUES (%s,%s,UTC_TIMESTAMP(6),%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (account["user_id"] if account else None, req.username, peer, os_label,
+             browser, device, status, failures, duration, until))
+
+    # Unknown usernames have the same externally visible response as a bad
+    # password.  They have no account row to lock and never create state.
+
+    # A short read avoids expensive password work while an account is locked.
+    # The state is checked again under FOR UPDATE before any counter change.
+    try:
+        if not account:
+            with db_cursor() as (cur, _):
+                audit(cur, "UNKNOWN_USER")
+            raise HTTPException(401, "Invalid username or password.")
+        with db_cursor(dictionary=True, autocommit=False) as (cur, connection):
+            state = _ensure_login_state(cur, account["user_id"])
+            now = _utc_now()
+            lock_error = _lockout_error(state, now)
+            if lock_error:
+                audit(cur, "BLOCKED", state["failed_attempts"], _lockout_seconds(state["failed_attempts"]), state["locked_until"])
+            connection.commit()
+            if lock_error:
+                raise lock_error
+
+        valid = bool(
+            account["is_active"]
+            and _verify_password(req.password, account["password_hash"])
+        )
+
+        with db_cursor(dictionary=True, autocommit=False) as (cur, connection):
+            # Re-read the account and lock its durable state. This closes the
+            # race between the initial read/hash verification and the update.
+            cur.execute(
+                """SELECT user_id, username, password_hash, role, display_name, is_active
+                   FROM app_users WHERE user_id=%s FOR UPDATE""",
+                (account["user_id"],),
+            )
+            current = cur.fetchone()
+            state = _ensure_login_state(cur, account["user_id"], lock=True)
+            now = _utc_now()
+            lock_error = _lockout_error(state, now)
+            if lock_error:
+                audit(cur, "BLOCKED", state["failed_attempts"], _lockout_seconds(state["failed_attempts"]), state["locked_until"])
+                connection.commit()
+                raise lock_error
+
+            # A password change between the two reads invalidates the earlier
+            # verification result without extending the lock duration.
+            if current and current["password_hash"] != account["password_hash"]:
+                valid = bool(
+                    current["is_active"]
+                    and _verify_password(req.password, current["password_hash"])
+                )
+            account = current
+
+            if not account or not account["is_active"]:
+                audit(cur, "DISABLED_ACCOUNT", state["failed_attempts"])
+                connection.commit()
+                raise HTTPException(401, "Invalid username or password.")
+
+            if valid and req.role and req.role.lower() != account["role"]:
+                audit(cur, "FAILED", state["failed_attempts"])
+                connection.commit()
+                raise HTTPException(403, "This account does not have the selected role.")
+
+            if not valid:
+                failed = int(state["failed_attempts"]) + 1
+                duration = _lockout_seconds(failed)
+                locked_until = (
+                    now + timedelta(seconds=duration) if duration else None
+                )
+                cur.execute(
+                    """UPDATE app_login_attempts
+                       SET failed_attempts=%s, locked_until=%s, last_failed_at=%s
+                       WHERE user_id=%s""",
+                    (failed, locked_until, now, account["user_id"]),
+                )
+                audit(cur, "FAILED", failed, duration, locked_until)
+                connection.commit()
+                if locked_until:
+                    remaining = max(1, int((locked_until - now).total_seconds()))
+                    raise HTTPException(
+                        status_code=429,
+                        detail={
+                            "message": "This account is temporarily locked. Try again later.",
+                            "retry_after_seconds": remaining,
+                            "retry_at": locked_until.isoformat() + "Z",
+                        },
+                        headers={"Retry-After": str(remaining)},
+                    )
+                raise HTTPException(401, "Invalid username or password.")
+
+            cur.execute(
+                """UPDATE app_login_attempts
+                   SET failed_attempts=0, locked_until=NULL, last_failed_at=NULL
+                   WHERE user_id=%s""",
+                (account["user_id"],),
+            )
+            token = "session_" + secrets.token_urlsafe(32)
+            cur.execute(
+                """DELETE FROM app_sessions WHERE expires_at <= UTC_TIMESTAMP()"""
+            )
+            cur.execute(
+                """INSERT INTO app_sessions (user_id, token_hash, expires_at)
+                   VALUES (%s,%s,%s)""",
+                (
+                    account["user_id"],
+                    _token_hash(token),
+                    _utc_now() + timedelta(seconds=SESSION_EXPIRATION_SECONDS),
+                ),
+            )
+            audit(cur, "SUCCESS")
+            connection.commit()
+
+        user = {
+            "id": account["user_id"],
+            "username": account["username"],
+            "role": account["role"],
+            "name": account["display_name"],
+            "avatar": account["display_name"][:2].upper(),
+        }
+        response.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=token,
+            max_age=SESSION_EXPIRATION_SECONDS,
+            httponly=True,
+            secure=SESSION_COOKIE_SECURE,
+            samesite=SESSION_COOKIE_SAMESITE,
+            path="/",
+        )
+        # The raw token is intentionally never exposed to browser JavaScript.
+        return {"success": True, "user": user, "expires_in": SESSION_EXPIRATION_SECONDS}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Database error while processing login")
+        raise HTTPException(503, "Authentication service is temporarily unavailable.") from exc
 
 @router.post("/logout")
 def logout(request: Request, response: Response, authorization: Optional[str] = Header(None)):

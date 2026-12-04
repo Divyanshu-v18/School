@@ -18,6 +18,32 @@ CREATE TABLE `app_users` (
   UNIQUE KEY `uq_app_users_username` (`username`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE `login_attempt_logs` (
+  `log_id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` int DEFAULT NULL,
+  `attempted_username` varchar(255) NOT NULL,
+  `attempted_at` datetime(6) NOT NULL,
+  `ip_address` varchar(45) DEFAULT NULL,
+  `operating_system` varchar(20) NOT NULL,
+  `browser` varchar(20) NOT NULL,
+  `device` varchar(20) NOT NULL,
+  `status` enum('SUCCESS','FAILED','BLOCKED','UNKNOWN_USER','DISABLED_ACCOUNT') NOT NULL,
+  `failed_attempts` int unsigned NOT NULL,
+  `lock_seconds` int unsigned NOT NULL,
+  `locked_until` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`log_id`),
+  KEY `ix_login_user_time` (`user_id`,`attempted_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `app_login_attempts` (
+  `user_id` int NOT NULL,
+  `failed_attempts` int unsigned NOT NULL DEFAULT '0',
+  `locked_until` datetime(6) DEFAULT NULL,
+  `last_failed_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`user_id`),
+  CONSTRAINT `fk_login_attempts_user` FOREIGN KEY (`user_id`) REFERENCES `app_users` (`user_id`) ON DELETE CASCADE ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 CREATE TABLE `calendar_events` (
   `event_id` int NOT NULL AUTO_INCREMENT,
   `title` varchar(200) NOT NULL,
