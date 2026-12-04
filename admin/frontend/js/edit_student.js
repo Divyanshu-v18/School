@@ -63,6 +63,20 @@ function setFieldValue(id, value) {
     }
 }
 
+const enrollment = document.getElementById("transport");
+let originalAssignment;
+function toggleTransport() {
+    const fields = document.getElementById("transportFields");
+    fields.hidden = fields.disabled = enrollment.value !== "yes";
+}
+enrollment.addEventListener("change", toggleTransport);
+function assignment() {
+    const value = id => document.getElementById(id).value.trim();
+    return enrollment.value === "yes" ? {
+        route_name: value("route"), pickup_drop_stop: value("stop"),
+        vehicle_id: Number(value("vehicle")) || null, emergency_contact: value("contact") || null
+    } : null;
+}
 async function loadStudent() {
     if (!validStudentId(studentId)) {
         alert("A valid student ID was not provided.");
@@ -96,7 +110,7 @@ async function loadStudent() {
             gender: student.gender,
             category: student.category,
             bloodGroup: student.blood_group,
-            transport: student.transport_enrolled ? "Enrolled" : "Not enrolled",
+
             admissionDate: student.admission_date,
             admissionNo: student.admission_no,
             aadharLastFour: student.aadhar_no_last_four,
@@ -116,12 +130,28 @@ async function loadStudent() {
             state: student.state
         };
 
+        const [saved, vehicles] = await Promise.all([
+            "/transport/students/" + studentId, "/transport/vehicles"
+        ].map(async path => {
+            const res = await window.authenticatedFetch(getApiBase() + path);
+            if (!res.ok) throw new Error("Transport lookup failed");
+            return res.json();
+        }));
+        for (const v of vehicles) document.getElementById("vehicle").add(new Option(v.vehicle_number, v.vehicle_id));
+        enrollment.value = saved ? "yes" : "no";
+        setFieldValue("route", saved?.route_name);
+        setFieldValue("stop", saved?.pickup_drop_stop);
+        setFieldValue("vehicle", saved?.vehicle_id);
+        setFieldValue("contact", saved?.emergency_contact);
+        toggleTransport();
         Object.entries(fields).forEach(([id, value]) => setFieldValue(id, value));
         await window.populateClassSelect(
             document.getElementById("className"),
             document.getElementById("section"),
             { selectedClass: student.class, selectedSection: student.section }
         );
+        originalAssignment = JSON.stringify(assignment());
+        enrollment.disabled = false;
     } catch (error) {
         console.error("Error loading student:", error);
         alert("Unable to load student details. Check your session and backend connection.");
@@ -137,7 +167,7 @@ if (studentForm) {
             return;
         }
 
-        if (!studentForm.reportValidity()) return;
+        if (originalAssignment === undefined || !studentForm.reportValidity()) return;
 
         const value = (id) => {
             const field = document.getElementById(id);
@@ -179,6 +209,11 @@ if (studentForm) {
             'button[type="submit"], input[type="submit"]'
         );
 
+        const current = assignment();
+        if (JSON.stringify(current) !== originalAssignment) {
+            if (!current && !confirm("Remove this student’s transport enrollment?")) return;
+            studentData.transport = current;
+        }
         if (submitButton) submitButton.disabled = true;
 
         try {

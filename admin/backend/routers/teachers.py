@@ -5,7 +5,8 @@ Handles listing, adding, viewing, updating, and deleting teacher records.
 
 import json
 import logging
-from fastapi import APIRouter, HTTPException, Query
+from rbac import teacher_scope
+from fastapi import Request, APIRouter, HTTPException, Query
 from database import db_cursor
 from models.teacher import Teacher
 from routers.salary import get_teacher_salary_view
@@ -213,10 +214,13 @@ def get_teacher_details(teacher_id: int = Query(...)):
 
 
 @router.get("/teachers/{teacher_id}/academic")
-def get_teacher_academic(teacher_id: int):
+def get_teacher_academic(teacher_id: int, request: Request):
     """Return academic details, assigned classes, subjects, and timetable for a teacher."""
     try:
         with db_cursor(dictionary=True) as (cursor, _):
+            scope = teacher_scope(request, cursor)
+            if scope and teacher_id != scope.teacher_id:
+                raise HTTPException(403, "Only your own academic record is accessible.")
             try:
                 cursor.execute(
                     """
@@ -258,6 +262,8 @@ def get_teacher_academic(teacher_id: int):
                     (teacher_name,),
                 )
                 slots = cursor.fetchall()
+                if scope:
+                    slots = [s for s in slots if any((s["class_name"], s["section"]) == (name, section) for _, name, section in scope.groups)]
                 for s in slots:
                     if hasattr(s.get("start_time"), "total_seconds"):
                         total_secs = int(s["start_time"].total_seconds())

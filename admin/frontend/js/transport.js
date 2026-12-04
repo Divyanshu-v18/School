@@ -370,18 +370,9 @@ document.addEventListener("DOMContentLoaded", () => {
             studentRouteFilter.value = currentVal;
         }
 
-        // Route select in Student Enrollment modal
-        if (enrollRoute) {
-            if (allVehicles.length > 0) {
-                enrollRoute.innerHTML = allVehicles.map(v => `
-                    <option value="${escapeHtml(v.route_name)}" data-vehicle-id="${v.vehicle_id}">
-                        ${escapeHtml(v.route_name)} (${escapeHtml(v.vehicle_number)})
-                    </option>
-                `).join("");
-            } else {
-                enrollRoute.innerHTML = `<option value="Route 01 - Main Campus">Route 01 - Main Campus</option>`;
-            }
-        }
+        document.getElementById("enrollVehicle").replaceChildren(new Option("Unassigned", ""),
+            ...allVehicles.map(v => new Option(v.vehicle_number + " — " + v.route_name, v.vehicle_id)));
+        document.getElementById("enrollRoutes").replaceChildren(...Array.from(routes, r => new Option(r, r)));
 
         // Assigned vehicle in Add Driver modal
         if (driverVehicleSelect) {
@@ -408,7 +399,7 @@ document.addEventListener("DOMContentLoaded", () => {
             allDirectoryStudents.map(s => {
                 const isEnrolled = enrolledSet.has(Number(s.student_id));
                 return `
-                    <option value="${escapeHtml(s.student_id)}" data-phone="${escapeHtml(s.father_phone || s.mother_phone || '')}" ${isEnrolled ? 'disabled' : ''}>
+                    <option value="${escapeHtml(s.student_id)}" data-phone="${escapeHtml(s.father_phone || s.mother_phone || '')}">
                         #${s.student_id} - ${escapeHtml(s.full_name)} (Class ${escapeHtml(s.class || '-')}${s.section ? ' ' + s.section : ''}) ${isEnrolled ? '[Already Enrolled]' : ''}
                     </option>
                 `;
@@ -419,9 +410,11 @@ document.addEventListener("DOMContentLoaded", () => {
     if (enrollStudentSelect && enrollPhone) {
         enrollStudentSelect.addEventListener("change", (e) => {
             const selectedOpt = enrollStudentSelect.selectedOptions[0];
-            if (selectedOpt && selectedOpt.dataset.phone) {
-                enrollPhone.value = selectedOpt.dataset.phone;
-            }
+            const saved = allStudents.find(s => String(s.student_id) === enrollStudentSelect.value);
+            enrollRoute.value = saved?.route_name || "";
+            enrollStop.value = saved?.pickup_drop_stop || "";
+            document.getElementById("enrollVehicle").value = saved?.vehicle_id || "";
+            enrollPhone.value = saved ? saved.assignment_contact || "" : selectedOpt?.dataset.phone || "";
         });
     }
 
@@ -522,8 +515,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
             // Find matching vehicle for this route
-            const selectedOpt = enrollRoute.selectedOptions[0];
-            const vId = selectedOpt ? Number(selectedOpt.dataset.vehicleId) : null;
+            const vId = Number(document.getElementById("enrollVehicle").value) || null;
 
             try {
                 const res = await authenticatedFetch(`${window.API_BASE_URL}/transport/students`, {

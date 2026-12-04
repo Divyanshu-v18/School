@@ -19,9 +19,12 @@ class TransportDriver(SafeFormModel):
     vehicle_id: Optional[int] = None
     status: str = "Active"
 
-class TransportStudent(SafeFormModel):
-    student_id: int
-    route_name: str
-    pickup_drop_stop: str
-    vehicle_id: Optional[int] = None
-    emergency_contact: Optional[str] = None
+class TransportAssignment(SafeFormModel):
+    route_name: str = Field(min_length=1, max_length=100, pattern=r"\S")
+    pickup_drop_stop: str = Field(min_length=1, max_length=150, pattern=r"\S")
+    vehicle_id: Optional[int] = Field(default=None, gt=0)
+    emergency_contact: Optional[str] = Field(default=None, max_length=20)
+
+
+class TransportStudent(TransportAssignment):
+    student_id: int = Field(gt=0)

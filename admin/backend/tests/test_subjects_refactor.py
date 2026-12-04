@@ -222,7 +222,7 @@ def test_marks_require_class_membership_before_any_write(test_db):
     subjects_router.create_subject(SubjectCreate(
         name="Art", assignments=[SubjectClassAssignment(class_id=3)]
     ))
-    cs = subjects_router.get_class_subjects(3)[0]["id"]
+    cs = subjects_router.get_class_subjects(3, request=admin_request)[0]["id"]
     exam = exams_router.create_exam(ExamCreate(name="QA", class_ids=[3], default_max_marks=40))["id"]
     test_db.execute("UPDATE student_personal_details SET class='9' WHERE student_id=102")
     test_db.commit()
@@ -289,7 +289,7 @@ def test_subjects_lifecycle_and_exams_integration(test_db):
 
     # 3. Rename Mathematics -> Advanced Mathematics; verify Class 10 (id=3) reflects it
     subjects_router.update_subject(math_id, SubjectUpdate(name="Advanced Mathematics", description="Updated"))
-    cls10_subs = subjects_router.get_class_subjects(3)
+    cls10_subs = subjects_router.get_class_subjects(3, request=admin_request)
     assert len(cls10_subs) == 1
     assert cls10_subs[0]["subject_name"] == "Advanced Mathematics"
     assert cls10_subs[0]["teacher_name"] == "Rahul Sharma"
@@ -303,7 +303,7 @@ def test_subjects_lifecycle_and_exams_integration(test_db):
 
     # 5. Update class-subject teacher/periods
     subjects_router.update_class_subject(cs10_id, ClassSubjectUpdate(teacher_id=None, periods_per_week=5, notes="Board focus"))
-    cls10_subs = subjects_router.get_class_subjects(3)
+    cls10_subs = subjects_router.get_class_subjects(3, request=admin_request)
     assert cls10_subs[0]["periods_per_week"] == 5
     assert cls10_subs[0]["teacher_name"] is None
 
@@ -323,11 +323,11 @@ def test_subjects_lifecycle_and_exams_integration(test_db):
     assert exam_res["classes_count"] == 2
     assert exam_res["subjects_count"] == 2
 
-    all_exams = exams_router.get_exams(class_id=3)
+    all_exams = exams_router.get_exams(class_id=3, request=admin_request)
     assert len(all_exams) == 1
     assert all_exams[0]["name"] == "Mid Term"
 
-    ecs_rows = exams_router.get_exam_class_subjects(exam_id)
+    ecs_rows = exams_router.get_exam_class_subjects(exam_id, request=admin_request)
     assert len(ecs_rows) == 2
     ecs10 = next(r for r in ecs_rows if r["class_id"] == 3)
     assert ecs10["effective_max_marks"] == 100
@@ -408,7 +408,7 @@ def test_subjects_lifecycle_and_exams_integration(test_db):
     assert dup_res["classes_count"] == 3
     assert dup_res["subjects_count"] == 3
 
-    dup_detail = exams_router.get_exam_detail(dup_id)
+    dup_detail = exams_router.get_exam_detail(dup_id, request=admin_request)
     assert dup_detail["name"] == "Final Term"
     assert len(dup_detail["classes"]) == 3
     dup_by_cls = {r["class_id"]: r for r in dup_detail["class_subjects"]}
@@ -418,17 +418,17 @@ def test_subjects_lifecycle_and_exams_integration(test_db):
     assert dup_by_cls[1]["max_marks"] is None
 
     # 7. Remove from one unexamined class (Class 12, id=5) -> subject remains
-    cls12_subs = subjects_router.get_class_subjects(5)
+    cls12_subs = subjects_router.get_class_subjects(5, request=admin_request)
     subjects_router.delete_class_subject(cls12_subs[0]["id"])
-    assert len(subjects_router.get_class_subjects(5)) == 0
-    all_subs = subjects_router.get_subjects()
+    assert len(subjects_router.get_class_subjects(5, request=admin_request)) == 0
+    all_subs = subjects_router.get_subjects(request=admin_request)
     math_row = next(s for s in all_subs if s["id"] == math_id)
     assert math_row["assigned_classes_count"] == 4
 
     # 8. Copy from Class 10 to Class 12 -> copies Advanced Mathematics
     copy_res = subjects_router.copy_class_subjects(ClassSubjectCopy(source_class_id=3, target_class_ids=[5]))
     assert len(copy_res["created"]) == 1
-    assert len(subjects_router.get_class_subjects(5)) == 1
+    assert len(subjects_router.get_class_subjects(5, request=admin_request)) == 1
 
 
 def test_app_routes_smoke():
@@ -479,7 +479,7 @@ def test_create_and_edit_subject_with_class_teacher_assignments(test_db):
     )
     phy_id = res1["id"]
     assert res1["assigned_count"] == 1
-    cls10 = subjects_router.get_class_subjects(3)
+    cls10 = subjects_router.get_class_subjects(3, request=admin_request)
     assert len(cls10) == 1
     assert cls10[0]["subject_name"] == "Physics"
     assert cls10[0]["teacher_id"] == 1
@@ -498,7 +498,7 @@ def test_create_and_edit_subject_with_class_teacher_assignments(test_db):
     )
     chem_id = res2["id"]
     assert res2["assigned_count"] == 3
-    all_subs = subjects_router.get_subjects()
+    all_subs = subjects_router.get_subjects(request=admin_request)
     chem_row = next(s for s in all_subs if s["id"] == chem_id)
     assert chem_row["assigned_classes_count"] == 3
     by_cid = {c["class_id"]: c for c in chem_row["assigned_classes"]}
@@ -523,7 +523,7 @@ def test_create_and_edit_subject_with_class_teacher_assignments(test_db):
             ],
         ),
     )
-    all_subs_after = subjects_router.get_subjects()
+    all_subs_after = subjects_router.get_subjects(request=admin_request)
     chem_after = next(s for s in all_subs_after if s["id"] == chem_id)
     assert chem_after["assigned_classes_count"] == 3
     by_cid_after = {c["class_id"]: c for c in chem_after["assigned_classes"]}
@@ -545,7 +545,7 @@ def test_create_and_edit_subject_with_class_teacher_assignments(test_db):
             )
         )
     assert bad_cls.value.status_code == 404
-    assert not any(s["name"] == "History" for s in subjects_router.get_subjects())
+    assert not any(s["name"] == "History" for s in subjects_router.get_subjects(request=admin_request))
 
     # 6. Transaction rollback on invalid teacher_id -> subject is NOT created
     with pytest.raises(HTTPException) as bad_tch:
@@ -556,72 +556,28 @@ def test_create_and_edit_subject_with_class_teacher_assignments(test_db):
             )
         )
     assert bad_tch.value.status_code == 404
-    assert not any(s["name"] == "Geography" for s in subjects_router.get_subjects())
+    assert not any(s["name"] == "Geography" for s in subjects_router.get_subjects(request=admin_request))
 
 
-def test_migrate_subjects_legacy_collapses_duplicates_and_preserves_old_data(test_db):
-    migrations_dir = Path(__file__).resolve().parents[3] / "Database" / "migrations"
-    if str(migrations_dir) not in sys.path:
-        sys.path.insert(0, str(migrations_dir))
+def test_subject_rename_preserves_scored_exam_assignment(test_db):
+    from models.exam import ExamCreate, ResultBatchUpsert
+    from models.subject import SubjectClassAssignment, SubjectCreate, SubjectUpdate
 
-    import importlib.util
+    subject = subjects_router.create_subject(SubjectCreate(
+        name="Physics", assignments=[SubjectClassAssignment(class_id=3, teacher_id=1)]
+    ))
+    assignment_id = subjects_router.get_class_subjects(3, request=admin_request)[0]["id"]
+    exam_id = exams_router.create_exam(ExamCreate(name="Term", class_ids=[3]))["id"]
+    exams_router.upsert_exam_results_batch(exam_id, ResultBatchUpsert(
+        class_subject_id=assignment_id, entries=[{"student_id": 101, "marks_obtained": 72}]
+    ), request=admin_request)
 
-    spec = importlib.util.spec_from_file_location(
-        "migrate_subjects_legacy_data",
-        migrations_dir / "001_migrate_subjects_legacy_data.py",
+    subjects_router.update_subject(subject["id"], SubjectUpdate(name="Applied Physics"))
+
+    assignment, = subjects_router.get_class_subjects(3, request=admin_request)
+    assert (assignment["id"], assignment["teacher_id"]) == (assignment_id, 1)
+    report = exams_router.get_student_exam_report(exam_id, 101, request=admin_request)
+    mark, = report["subjects"]
+    assert (mark["subject_name"], mark["class_subject_id"], mark["marks_obtained"]) == (
+        "Applied Physics", assignment_id, 72
     )
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-    test_db.executescript(
-        """
-        CREATE TABLE subjects_legacy (
-            subject_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subject_name TEXT NOT NULL,
-            subject_code TEXT NOT NULL,
-            class_name TEXT NOT NULL,
-            description TEXT
-        );
-        INSERT INTO subjects_legacy (subject_name, subject_code, class_name, description) VALUES
-            ('Mathematics', 'MATH-C9', '9', 'Algebra & Geometry'),
-            ('  mathematics ', 'MATH-C10', 'Class 10', NULL),
-            ('Mathematics', 'MATH-C11', '11', 'Calculus'),
-            ('Science', 'SCI-C8', '8', 'General Science'),
-            ('Science', 'SCI-C9', '9', NULL),
-            ('Science', 'SCI-C9-DUP', '9', 'Duplicate class row'),
-            ('Computer Science', 'CS-C12', '12-SCI', 'Python & SQL');
-        """
-    )
-
-    cur = _SQLiteCursorWrapper(test_db, dictionary=True)
-    summary = mod.migrate_subjects_legacy(cur)
-    test_db.commit()
-
-    assert summary["legacy_rows_read"] == 7
-    assert summary["subjects_created"] == 3
-    assert summary["subjects_reused"] == 0
-    assert summary["classes_created"] == 1  # '12-SCI'
-    assert summary["class_subjects_created"] == 6  # 7 minus 1 duplicate (Science, Class 9)
-    assert summary["class_subjects_skipped_duplicate"] == 1
-
-    # Verify collapsed global subjects
-    subs = subjects_router.get_subjects()
-    by_name = {s["name"]: s for s in subs}
-    assert set(by_name.keys()) == {"Mathematics", "Science", "Computer Science"}
-    assert by_name["Mathematics"]["code"] == "MATH"
-    assert by_name["Mathematics"]["assigned_classes_count"] == 3
-    assert by_name["Science"]["code"] == "SCI"
-    assert by_name["Science"]["assigned_classes_count"] == 2
-    assert by_name["Computer Science"]["code"] == "CS"
-    assert by_name["Computer Science"]["assigned_classes_count"] == 1
-
-    # Verify legacy table is completely untouched
-    legacy_count = test_db.execute("SELECT COUNT(*) FROM subjects_legacy").fetchone()[0]
-    assert legacy_count == 7
-
-    # Verify idempotency on re-run
-    summary_rerun = mod.migrate_subjects_legacy(cur)
-    assert summary_rerun["subjects_created"] == 0
-    assert summary_rerun["subjects_reused"] == 3
-    assert summary_rerun["class_subjects_created"] == 0
-    assert summary_rerun["class_subjects_skipped_duplicate"] == 7

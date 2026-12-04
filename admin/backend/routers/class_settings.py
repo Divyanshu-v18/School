@@ -9,7 +9,8 @@ class NAME (for example "5", "NUR") and the section text, so existing queries wo
 import logging
 import re
 
-from fastapi import APIRouter, HTTPException
+from rbac import teacher_scope
+from fastapi import Request, APIRouter, HTTPException
 from mysql.connector import IntegrityError
 from pydantic import BaseModel
 
@@ -194,10 +195,22 @@ def validate_class_section(class_name, section):
 # -------------------------------------------------------------- endpoints
 
 @router.get("")
-def list_classes():
+def list_classes(request: Request):
     """All classes with their sections, in display order."""
     try:
-        return get_classes()
+        with db_cursor(dictionary=True) as (cursor, _):
+            if request.state.user["role"] == "staff":
+                return _load(cursor)
+            scope = teacher_scope(request, cursor)
+            rows = _load(cursor)
+            if scope:
+                for row in rows:
+                    allowed = {sec for _, name, sec in scope.groups if name == row["name"]}
+                    row["sections"] = [sec for sec in row["sections"] if sec in allowed]
+                return [row for row in rows if row["sections"]]
+            return rows
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Failed to load classes")
         raise HTTPException(status_code=500, detail="An internal server error occurred.")

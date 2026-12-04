@@ -64,6 +64,8 @@ def get_attendance(
             cur.execute(sql, tuple(params))
             return cur.fetchall()
 
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("An internal error occurred")
         raise HTTPException(
