@@ -6,7 +6,8 @@ and student_address tables in the shivaji_school database.
 """
 
 from datetime import date
-from fastapi import APIRouter, HTTPException, Query
+from rbac import teacher_scope
+from fastapi import Request, APIRouter, HTTPException, Query
 from database import db_cursor
 from mysql.connector import IntegrityError
 from models.student import Student
@@ -159,11 +160,20 @@ def add_student(student: Student):
 
 
 @router.get("/students")
-def get_students(class_name: str | None = None):
+def get_students(class_name: str | None = None, request: Request = None):
     """Return a summarized list of all students (id, name, class, section)."""
     try:
         with db_cursor(dictionary=True) as (cursor, _):
             try:
+                scope = teacher_scope(request, cursor)
+                conditions, params = [], []
+                if scope:
+                    clause, values = scope.enrollment_filter("TRIM(spd.class)", "spd.section")
+                    conditions.append(clause)
+                    params.extend(values)
+                if class_name is not None:
+                    conditions.append("TRIM(spd.class) = %s")
+                    params.append(class_name)
                 cursor.execute(
                     """
                     SELECT
@@ -175,11 +185,13 @@ def get_students(class_name: str | None = None):
                     LEFT JOIN student_personal_details spd
                         ON sd.student_id = spd.student_id
                     """
-                    + (" WHERE TRIM(spd.class) = %s" if class_name is not None else "")
+                    + (" WHERE " + " AND ".join(conditions) if conditions else "")
                     + " ORDER BY sd.student_id",
-                    (class_name,) if class_name is not None else (),
+                    tuple(params),
                 )
                 return cursor.fetchall()
+            except HTTPException:
+                raise
             except Exception:
                 logger.exception("Unexpected error while retrieving students")
                 raise HTTPException(

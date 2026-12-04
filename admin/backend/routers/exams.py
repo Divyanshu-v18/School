@@ -6,7 +6,8 @@ An exam is a term/label that participating classes and their class_subjects atta
 import logging
 from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException
+from rbac import teacher_scope
+from fastapi import Request, APIRouter, HTTPException
 
 from database import db_cursor
 from models.exam import (
@@ -558,12 +559,18 @@ def get_exam_results(
     class_subject_id: Optional[int] = None,
     class_id: Optional[int] = None,
     student_id: Optional[int] = None,
+    request: Request = None,
 ):
     """Retrieve student results for an exam from `results`, filtered by active exam_class_subjects."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
             conditions = ["r.exam_id = %s", "ecs.is_active = TRUE"]
             params = [exam_id]
+            scope = teacher_scope(request, cur)
+            if scope:
+                clause, values = scope.enrollment_filter("TRIM(spd.class)", "spd.section")
+                conditions.extend([clause, "c.name = TRIM(spd.class)"])
+                params.extend(values)
             if class_subject_id is not None:
                 conditions.append("r.class_subject_id = %s")
                 params.append(class_subject_id)
@@ -615,13 +622,15 @@ def get_exam_results(
 
 
 @router.get("/exams/{exam_id}/result-sheet")
-def get_exam_result_sheet(exam_id: int, class_id: int, class_subject_id: int):
+def get_exam_result_sheet(exam_id: int, class_id: int, class_subject_id: int, request: Request = None):
     """
     Return the class's students and their existing marks (if any) for an active
     (exam_id, class_subject_id) pair, along with the effective max_marks.
     """
     try:
         with db_cursor(dictionary=True) as (cur, _):
+            scope = teacher_scope(request, cur)
+            clause, values = scope.enrollment_filter("TRIM(spd.class)", "spd.section", class_subject_id) if scope else ("TRUE", ())
             cur.execute(
                 """
                 SELECT
@@ -667,10 +676,10 @@ def get_exam_result_sheet(exam_id: int, class_id: int, class_subject_id: int):
                     ON r.exam_id = %s
                    AND r.class_subject_id = %s
                    AND r.student_id = sd.student_id
-                WHERE TRIM(spd.class) = %s
+                WHERE TRIM(spd.class) = %s AND """ + clause + """
                 ORDER BY sd.full_name ASC, sd.student_id ASC
                 """,
-                (exam_id, class_subject_id, meta["class_name"]),
+                (exam_id, class_subject_id, meta["class_name"], *values),
             )
             students = cur.fetchall()
             return {
@@ -693,7 +702,7 @@ def get_exam_result_sheet(exam_id: int, class_id: int, class_subject_id: int):
 
 
 @router.post("/exams/{exam_id}/results/batch")
-def upsert_exam_results_batch(exam_id: int, payload: ResultBatchUpsert):
+def upsert_exam_results_batch(exam_id: int, payload: ResultBatchUpsert, request: Request = None):
     """
     Save/update marks for multiple students for an active exam_class_subject.
     Copies effective max_marks from exam_class_subjects (or exam default) at entry time.
@@ -703,6 +712,8 @@ def upsert_exam_results_batch(exam_id: int, payload: ResultBatchUpsert):
 
     try:
         with db_cursor(dictionary=True, autocommit=False) as (cur, conn):
+            scope = teacher_scope(request, cur, writing=True)
+            clause, values = scope.enrollment_filter("TRIM(spd.class)", "spd.section", payload.class_subject_id) if scope else ("TRUE", ())
             cur.execute(
                 """
                 SELECT
@@ -738,10 +749,10 @@ def upsert_exam_results_batch(exam_id: int, payload: ResultBatchUpsert):
                    JOIN student_personal_details spd ON spd.student_id = sd.student_id
                    JOIN classes c ON c.name = TRIM(spd.class)
                    JOIN class_subjects cs ON cs.class_id = c.id
-                   WHERE cs.id = %s""", (payload.class_subject_id,),
+                   WHERE cs.id = %s AND """ + clause + (" FOR SHARE" if scope else ""), (payload.class_subject_id, *values),
             )
             if seen_students.difference(row["student_id"] for row in cur.fetchall()):
-                raise HTTPException(400, "Every student must belong to the selected class.")
+                raise HTTPException(403 if scope else 400, "Every student must belong to the authorized class and section." if scope else "Every student must belong to the selected class.")
 
             cur.execute(
                 """
@@ -786,10 +797,13 @@ def upsert_exam_results_batch(exam_id: int, payload: ResultBatchUpsert):
 
 
 @router.get("/exams/{exam_id}/students/{student_id}/report")
-def get_student_exam_report(exam_id: int, student_id: int):
+def get_student_exam_report(exam_id: int, student_id: int, request: Request = None):
     """Return a student's subject-wise marks, total, and percentage for a given exam."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
+            scope = teacher_scope(request, cur)
+            if scope:
+                scope.require_student(cur, student_id)
             cur.execute("SELECT id, name, term, academic_year, start_date, end_date FROM exams WHERE id = %s", (exam_id,))
             exam = cur.fetchone()
             if not exam:
@@ -850,10 +864,13 @@ def get_student_exam_report(exam_id: int, student_id: int):
 
 
 @router.get("/students/{student_id}/marks")
-def get_student_marks(student_id: int):
+def get_student_marks(student_id: int, request: Request = None):
     """Retrieve all examination results for one student from `results`."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
+            scope = teacher_scope(request, cur)
+            if scope:
+                scope.require_student(cur, student_id)
             cur.execute(
                 """
                 SELECT
@@ -888,6 +905,8 @@ def get_student_marks(student_id: int):
                 (student_id,),
             )
             return cur.fetchall()
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unable to retrieve marks for student %s", student_id)
         raise HTTPException(status_code=500, detail="An internal server error occurred.")
