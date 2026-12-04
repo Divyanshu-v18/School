@@ -159,7 +159,7 @@ async def enforce_api_rbac(request: Request, call_next):
 
     if is_unsafe_method and path == "/api/auth/login":
 
-        if origin is not None and origin not in trusted_origins:
+        if origin not in trusted_origins:
             return JSONResponse(
                 {"detail": "Untrusted request origin."},
                 status_code=403,
