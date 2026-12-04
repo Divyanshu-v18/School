@@ -35,7 +35,7 @@ with mysql.connector.connect(unix_socket=socket,user="root") as conn, conn.curso
             cur.execute(statement)
     conn.commit()
 origin='http://127.0.0.1:5500'
-os.environ.update(DB_NAME=name,DB_HOST='127.0.0.1',DB_PORT='1',DB_USER='root',DB_PASSWORD='fixture',ADMIN_USERNAME='fixture@example.invalid',ADMIN_PASSWORD='test-password-abcdefghijkl',CORS_ALLOWED_ORIGINS=origin,SESSION_COOKIE_SECURE='false')
+os.environ.update(DB_NAME=name,DB_HOST='127.0.0.1',DB_PORT='1',DB_USER='root',DB_PASSWORD='fixture',CORS_ALLOWED_ORIGINS=origin,SESSION_COOKIE_SECURE='false')
 sys.path.insert(0,str(root / 'admin/backend'))
 import database,main
 database._POOL=pooling.MySQLConnectionPool(pool_name='staffqa',unix_socket=socket,user='root',database=name)
@@ -43,12 +43,15 @@ tag=secrets.token_hex(3)
 def query(sql,args=()):
  with database.db_cursor(dictionary=True) as (c,_):
   c.execute(sql,args);return c.fetchall() if c.with_rows else c.lastrowid
+from setup_first_admin import create_first_admin
+username, password = "fixture@example.invalid", secrets.token_urlsafe()
+create_first_admin(f"127.0.0.1:1/{name}", username, password, "Fixture administrator")
 with TestClient(main.app,headers={'Origin':origin}) as client:
  def call(method,url,body=None,expected=200):
   r=client.request(method,url,json=body)
   assert r.status_code==expected,(method,url,r.status_code,r.text[:200])
   return r.json()
- call('POST','/api/auth/login',{'username':os.environ['ADMIN_USERNAME'],'password':os.environ['ADMIN_PASSWORD'],'role':'admin'})
+ call('POST','/api/auth/login',{'username':username,'password':password,'role':'admin'})
  n=str(int(tag,16)).zfill(8)
  basic=dict(date_of_joining='2024-06-01',full_name='Fixture '+tag,phone='21'+n,email=tag+'@example.invalid',post='Clerk',gender='Other')
  prior=query('SELECT COUNT(*) n FROM teacher_details')[0]['n']
