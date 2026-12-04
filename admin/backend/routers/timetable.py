@@ -3,7 +3,8 @@ Class timetable management router.
 """
 
 import logging
-from fastapi import APIRouter, HTTPException
+from rbac import teacher_scope
+from fastapi import Request, APIRouter, HTTPException
 
 from database import db_cursor
 from models.timetable import Timetable
@@ -14,10 +15,13 @@ router = APIRouter(tags=["Timetable"])
 
 
 @router.get("/timetable")
-def get_timetable(class_name: str = "10", section: str = "A"):
+def get_timetable(request: Request, class_name: str = "10", section: str = "A"):
     """Retrieve schedule timetable for a class and section."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
+            scope = teacher_scope(request, cur)
+            if scope and not any((name, sec) == (class_name, section) for _, name, sec in scope.groups):
+                raise HTTPException(403, "Timetable outside assigned sections.")
             cur.execute(
                 """
                 SELECT * FROM timetable

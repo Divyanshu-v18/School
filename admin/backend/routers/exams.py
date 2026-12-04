@@ -87,8 +87,35 @@ def _populate_exam_class_subjects(cur, exam_id: int, class_ids: List[int]) -> in
     return created
 
 
+def _teacher_exam_classes(cur, scope, exam_id=None):
+    """Map accessible exams to classes and active assigned subject counts."""
+    subjects = sorted({sid for sid, _, _ in scope.groups})
+    if not subjects:
+        return {}
+    placeholders = ", ".join(["%s"] * len(subjects))
+    sql = f"""SELECT ecs.exam_id, cs.class_id, COUNT(*) AS subjects_count
+              FROM exam_class_subjects ecs JOIN class_subjects cs ON cs.id=ecs.class_subject_id
+              JOIN exam_classes ec ON ec.exam_id=ecs.exam_id AND ec.class_id=cs.class_id
+              WHERE ecs.is_active AND cs.id IN ({placeholders})"""
+    if exam_id is not None:
+        sql += " AND ecs.exam_id=%s"
+        subjects.append(exam_id)
+    cur.execute(sql + " GROUP BY ecs.exam_id, cs.class_id", tuple(subjects))
+    exams = {}
+    for row in cur.fetchall():
+        exams.setdefault(row["exam_id"], {})[row["class_id"]] = row["subjects_count"]
+    return exams
+
+
+def _require_exam(cur, scope, exam_id):
+    classes = _teacher_exam_classes(cur, scope, exam_id).get(exam_id)
+    if not classes:
+        raise HTTPException(403, "Exam outside teaching assignments.")
+    return classes
+
+
 @router.get("/exams")
-def get_exams(class_id: Optional[int] = None, search: Optional[str] = None):
+def get_exams(request: Request, class_id: Optional[int] = None, search: Optional[str] = None):
     """Retrieve all exams with participating classes and subject counts."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
@@ -162,6 +189,17 @@ def get_exams(class_id: Optional[int] = None, search: Optional[str] = None):
                 for ex in exams:
                     ex["classes"] = by_exam.get(ex["id"], [])
 
+            scope = teacher_scope(request, cur)
+            if scope:
+                allowed = _teacher_exam_classes(cur, scope)
+                visible = []
+                for exam in exams:
+                    classes = allowed.get(exam["id"], {})
+                    if classes and (class_id is None or class_id in classes):
+                        exam["classes"] = [c for c in exam["classes"] if c["class_id"] in classes]
+                        exam.update(classes_count=len(classes), subjects_count=sum(classes.values()))
+                        visible.append(exam)
+                return visible
             return exams
     except HTTPException:
         raise
@@ -171,7 +209,7 @@ def get_exams(class_id: Optional[int] = None, search: Optional[str] = None):
 
 
 @router.get("/exams/{exam_id}")
-def get_exam_detail(exam_id: int):
+def get_exam_detail(exam_id: int, request: Request):
     """Retrieve a single exam with its participating classes and exam_class_subjects."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
@@ -218,6 +256,12 @@ def get_exam_detail(exam_id: int):
                 (exam_id,),
             )
             exam["class_subjects"] = cur.fetchall()
+            scope = teacher_scope(request, cur)
+            if scope:
+                classes = _require_exam(cur, scope, exam_id)
+                ids = {sid for sid, _, _ in scope.groups}
+                exam["classes"] = [c for c in exam["classes"] if c["class_id"] in classes]
+                exam["class_subjects"] = [s for s in exam["class_subjects"] if s["class_id"] in classes and s["class_subject_id"] in ids and s["is_active"]]
             return exam
     except HTTPException:
         raise
@@ -229,6 +273,7 @@ def get_exam_detail(exam_id: int):
 @router.get("/exams/{exam_id}/class-subjects")
 def get_exam_class_subjects(
     exam_id: int,
+    request: Request,
     class_id: Optional[int] = None,
     include_inactive: bool = False,
 ):
@@ -239,12 +284,21 @@ def get_exam_class_subjects(
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Exam not found.")
 
+            scope = teacher_scope(request, cur)
+            if scope:
+                classes = _require_exam(cur, scope, exam_id)
+                if class_id is not None and class_id not in classes:
+                    raise HTTPException(403, "Class outside exam assignment.")
             conditions = ["ecs.exam_id = %s"]
             params = [exam_id]
             if class_id is not None:
                 conditions.append("c.id = %s")
                 params.append(class_id)
-            if not include_inactive:
+            if scope:
+                ids = sorted({sid for sid, _, _ in scope.groups})
+                conditions.append("ecs.class_subject_id IN (" + ",".join(["%s"] * len(ids)) + ")")
+                params.extend(ids)
+            if scope or not include_inactive:
                 conditions.append("ecs.is_active = TRUE")
 
             cur.execute(
@@ -568,7 +622,10 @@ def get_exam_results(
             params = [exam_id]
             scope = teacher_scope(request, cur)
             if scope:
-                clause, values = scope.enrollment_filter("TRIM(spd.class)", "spd.section")
+                _require_exam(cur, scope, exam_id)
+                groups = sorted(scope.groups)
+                clause = "(" + " OR ".join(["(r.class_subject_id=%s AND TRIM(spd.class)=%s AND spd.section=%s)"] * len(groups)) + ")"
+                values = tuple(v for group in groups for v in group)
                 conditions.extend([clause, "c.name = TRIM(spd.class)"])
                 params.extend(values)
             if class_subject_id is not None:
@@ -804,6 +861,11 @@ def get_student_exam_report(exam_id: int, student_id: int, request: Request = No
             scope = teacher_scope(request, cur)
             if scope:
                 scope.require_student(cur, student_id)
+                classes = _require_exam(cur, scope, exam_id)
+                cur.execute("SELECT c.id FROM classes c JOIN student_personal_details sp ON TRIM(sp.class)=c.name WHERE sp.student_id=%s", (student_id,))
+                student_class = cur.fetchone()
+                if not student_class or student_class["id"] not in classes:
+                    raise HTTPException(403, "Student outside exam assignment.")
             cur.execute("SELECT id, name, term, academic_year, start_date, end_date FROM exams WHERE id = %s", (exam_id,))
             exam = cur.fetchone()
             if not exam:

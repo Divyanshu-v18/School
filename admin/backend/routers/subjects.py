@@ -6,7 +6,8 @@ import logging
 import re
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from rbac import teacher_scope
+from fastapi import Request, APIRouter, HTTPException
 from mysql.connector import IntegrityError
 
 from database import db_cursor
@@ -61,10 +62,11 @@ def _validate_teacher_and_periods(cur, teacher_id: Optional[int], periods_per_we
 # ── GLOBAL SUBJECTS ──────────────────────────────────────────────────────────
 
 @router.get("/subjects")
-def get_subjects(search: Optional[str] = None):
+def get_subjects(request: Request, search: Optional[str] = None):
     """Retrieve all global subjects with assigned class counts and class summaries."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
+            scope = teacher_scope(request, cur)
             params = []
             where_clause = ""
             if search and search.strip():
@@ -132,6 +134,12 @@ def get_subjects(search: Optional[str] = None):
                 for s in subjects:
                     s["assigned_classes"] = by_subject.get(s["id"], [])
 
+            if scope:
+                ids = {subject for subject, _, _ in scope.groups}
+                for subject in subjects:
+                    assignments = [a for a in subject["assigned_classes"] if a["class_subject_id"] in ids]
+                    subject.update(assigned_classes=assignments, assigned_classes_count=len(assignments))
+                return [s for s in subjects if s["assigned_classes_count"]]
             return subjects
     except HTTPException:
         raise
@@ -366,7 +374,7 @@ def delete_subject(subject_id: int):
 # ── CLASSES & CLASS-SUBJECTS ─────────────────────────────────────────────────
 
 @router.get("/classes")
-def get_classes():
+def get_classes(request: Request):
     """Retrieve all classes ordered by sort_order, with assigned subject count."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
@@ -384,14 +392,22 @@ def get_classes():
                 ORDER BY c.sort_order ASC, c.id ASC
                 """
             )
-            return cur.fetchall()
+            rows = cur.fetchall()
+            scope = teacher_scope(request, cur)
+            if scope:
+                for row in rows:
+                    row["subject_count"] = len({sid for sid, name, _ in scope.groups if name == row["name"]})
+                return [row for row in rows if row["subject_count"]]
+            return rows
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Failed to load classes")
         raise HTTPException(status_code=500, detail="An internal server error occurred.")
 
 
 @router.get("/classes/{class_id}/subjects")
-def get_class_subjects(class_id: int):
+def get_class_subjects(class_id: int, request: Request):
     """Retrieve all subjects assigned to a specific class."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
@@ -399,8 +415,12 @@ def get_class_subjects(class_id: int):
                 "SELECT id, name, display_name FROM classes WHERE id = %s",
                 (class_id,),
             )
-            if not cur.fetchone():
+            row = cur.fetchone()
+            if not row:
                 raise HTTPException(status_code=404, detail="Class not found.")
+            scope = teacher_scope(request, cur)
+            if scope and row["name"] not in {name for _, name, _ in scope.groups}:
+                raise HTTPException(403, "Class outside assignment.")
 
             cur.execute(
                 """
@@ -425,7 +445,11 @@ def get_class_subjects(class_id: int):
                 """,
                 (class_id,),
             )
-            return cur.fetchall()
+            rows = cur.fetchall()
+            if scope:
+                ids = {sid for sid, _, _ in scope.groups}
+                return [r for r in rows if r["id"] in ids]
+            return rows
     except HTTPException:
         raise
     except Exception:
