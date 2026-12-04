@@ -53,7 +53,7 @@ def _validate_teacher_and_periods(cur, teacher_id: Optional[int], periods_per_we
     if periods_per_week is not None and periods_per_week <= 0:
         raise HTTPException(status_code=400, detail="Periods per week must be a positive number.")
     if teacher_id is not None:
-        cur.execute("SELECT teacher_id FROM teacher_details WHERE teacher_id = %s", (teacher_id,))
+        cur.execute("SELECT teacher_id FROM staff_employees WHERE category='teaching' AND teacher_id = %s", (teacher_id,))
         if not cur.fetchone():
             raise HTTPException(status_code=404, detail="Selected teacher was not found.")
 
@@ -173,7 +173,7 @@ def _validate_subject_assignments(cur, assignments):
         t_list = list(teacher_ids)
         t_placeholders = ", ".join(["%s"] * len(t_list))
         cur.execute(
-            f"SELECT teacher_id FROM teacher_details WHERE teacher_id IN ({t_placeholders})",
+            f"SELECT teacher_id FROM staff_employees WHERE category='teaching' AND teacher_id IN ({t_placeholders})",
             tuple(t_list),
         )
         found_teachers = {r["teacher_id"] for r in cur.fetchall()}

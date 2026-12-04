@@ -20,6 +20,9 @@ ROLE_PERMISSIONS = {
         ("GET", "/teachers"),
         ("GET", "/attendance"),
         ("POST", "/attendance"),
+        ("GET", "/staff-attendance/roster"),
+        ("GET", "/staff-attendance"),
+        ("POST", "/staff-attendance"),
         ("GET", "/teacher-attendance"),
         ("POST", "/teacher-attendance"),
         ("GET", "/exams"),
@@ -155,7 +158,7 @@ def teacher_scope(request, cur, *, writing=False):
             raise ValueError()
     except (TypeError, ValueError, KeyError):
         raise HTTPException(403, "Verified teacher permissions required.") from None
-    cur.execute("SELECT teacher_id, full_name FROM teacher_details WHERE teacher_id=%s" + lock, (teacher_id,))
+    cur.execute("SELECT t.teacher_id,t.full_name FROM teacher_details t JOIN staff_employees e ON e.teacher_id=t.teacher_id WHERE e.category='teaching' AND t.teacher_id=%s" + lock, (teacher_id,))
     teacher = cur.fetchone()
     if not teacher:
         raise HTTPException(403, "Verified teacher identity required.")

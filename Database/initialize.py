@@ -21,8 +21,17 @@ IGNORED = re.compile(
 )
 
 
-def ordered_definitions():
+def baseline_parts():
     source = SCHEMA.read_text(encoding="utf-8")
+    base, marker, upgrade = source.partition("-- A21 staff identity upgrade\n")
+    if not marker:
+        raise ValueError("Missing consolidated staff schema definitions.")
+    return base, upgrade
+
+
+def ordered_definitions():
+    base, upgrade = baseline_parts()
+    source = base
     tables = {}
     for match in TABLE.finditer(source):
         name = match[1]
@@ -34,6 +43,10 @@ def ordered_definitions():
         for line in TABLE.sub("", source).splitlines()
     ):
         raise ValueError("Unrecognized schema format. Review the dump before initializing.")
+    staff_tables = {match[1]: match[0] for match in TABLE.finditer(upgrade)}
+    if set(staff_tables) != {"staff_employees", "staff_attendance"} or tables.keys() & staff_tables.keys():
+        raise ValueError("Invalid staff table definitions in the consolidated schema.")
+    tables.update(staff_tables)
     ordered = {}
     while len(ordered) < len(tables):
         previous = len(ordered)
@@ -67,6 +80,18 @@ def main():
         db.database = args.database
         for ddl in tables.values():
             cur.execute(ddl)
+        # Fresh databases contain no legacy identities. Apply only the three
+        # reviewed payroll references after all referenced tables exist.
+        references = re.findall(
+            r"^ALTER TABLE salary_(?:payments|staff_components|staff_payment_profiles) "
+            r"ADD CONSTRAINT fk_salary_\w+ FOREIGN KEY \(staff_key\) "
+            r"REFERENCES staff_employees\(staff_key\) ON DELETE RESTRICT;$",
+            baseline_parts()[1], re.MULTILINE,
+        )
+        if len(references) != 3:
+            raise ValueError("Incomplete payroll references in the consolidated schema.")
+        for statement in references:
+            cur.execute(statement)
         sys.path.insert(0, str(SCHEMA.parents[1] / "admin/backend"))
         from services.fee_defaults import startup_defaults
         startup_defaults(cur)

@@ -41,3 +41,13 @@ class TeacherAttendance(SafeFormModel):
     @classmethod
     def date_not_in_future(cls, value):
         return _reject_future(value)
+
+class StaffAttendance(SafeFormModel):
+    staff_id: int = Field(gt=0)
+    date: date
+    status: str = Field(pattern=r"^(Present|Absent)$")
+
+    @field_validator("date")
+    @classmethod
+    def date_not_in_future(cls, value):
+        return _reject_future(value)

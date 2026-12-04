@@ -9,7 +9,8 @@ from rbac import teacher_scope
 from fastapi import Request, APIRouter, HTTPException
 
 from database import db_cursor
-from models.attendance import Attendance, TeacherAttendance
+from services.staff_directory import roster
+from models.attendance import Attendance, TeacherAttendance, StaffAttendance
 
 logger = logging.getLogger(__name__)
 
@@ -198,3 +199,53 @@ def save_teacher_attendance(records: List[TeacherAttendance], request: Request):
             status_code=500,
             detail="An internal server error occurred."
         )
+
+
+@router.get("/staff-attendance/roster")
+def staff_attendance_roster(request: Request):
+    with db_cursor(dictionary=True) as (cur, _):
+        scope = teacher_scope(request, cur)
+        return [r for r in roster(cur) if not scope or r["teacher_id"] == scope.teacher_id]
+
+
+@router.get("/staff-attendance")
+def get_staff_attendance(request: Request, date_val: Optional[date] = None, staff_key: Optional[str] = None):
+    with db_cursor(dictionary=True) as (cur, _):
+        scope = teacher_scope(request, cur)
+        filters, params = [], []
+        if scope:
+            filters.append("e.teacher_id=%s")
+            params.append(scope.teacher_id)
+        if staff_key is not None:
+            filters.append("e.staff_key=%s")
+            params.append(staff_key)
+        if date_val is not None or staff_key is None:
+            filters.append("a.date=%s")
+            params.append(date_val or date.today())
+        where = " WHERE " + " AND ".join(filters)
+        cols = "SELECT e.staff_id,e.staff_key,a.date,a.status,a.time_in,a.time_out FROM staff_employees e "
+        cur.execute(cols + "JOIN teacher_attendance a ON a.teacher_id=e.teacher_id" + where +
+                    " UNION ALL " + cols + "JOIN staff_attendance a ON a.staff_id=e.staff_id" + where +
+                    " ORDER BY date DESC,staff_id", tuple(params + params))
+        return cur.fetchall()
+
+
+@router.post("/staff-attendance")
+def save_staff_attendance(records: List[StaffAttendance], request: Request):
+    if len(records) > MAX_RECORDS_PER_REQUEST:
+        raise HTTPException(400, "Too many attendance records.")
+    with db_cursor(dictionary=True) as (cur, _):
+        scope = teacher_scope(request, cur, writing=True)
+        people = {r["staff_id"]: r for r in roster(cur)}
+        for record in records:
+            person = people.get(record.staff_id)
+            if not person or (scope and person["teacher_id"] != scope.teacher_id):
+                raise HTTPException(403, "Staff member outside attendance permissions.")
+            if person["teacher_id"] is not None:
+                cur.execute("""INSERT INTO teacher_attendance(teacher_id,teacher_name,post,date,status)
+                    VALUES (%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE status=VALUES(status)""",
+                    (person["teacher_id"],person["full_name"],person["post"],record.date,record.status))
+            else:
+                cur.execute("""INSERT INTO staff_attendance(staff_id,date,status) VALUES (%s,%s,%s)
+                    ON DUPLICATE KEY UPDATE status=VALUES(status)""",(record.staff_id,record.date,record.status))
+        return {"message": f"Recorded attendance for {len(records)} staff members"}

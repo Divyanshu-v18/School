@@ -1290,3 +1290,56 @@ CREATE TABLE `fee_audit_logs` (
   KEY `idx_fee_audit_payment` (`payment_id`,`audit_id`),
   KEY `idx_fee_audit_student` (`student_id`,`academic_year`,`audit_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- A21 staff identity upgrade
+-- Apply once to a backed-up schema with writers paused. Resolve unidentified legacy
+-- employees and duplicate payroll keys before running. DDL commits independently.
+CREATE TABLE `staff_employees` (
+  `staff_id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `staff_key` varchar(50) NOT NULL,
+  `category` enum('teaching','non_teaching') NOT NULL,
+  `teacher_id` int DEFAULT NULL,
+  `driver_id` int DEFAULT NULL,
+  `profile` json DEFAULT NULL,
+  PRIMARY KEY (`staff_id`),
+  UNIQUE KEY `uq_staff_key` (`staff_key`),
+  UNIQUE KEY `uq_staff_teacher` (`teacher_id`),
+  UNIQUE KEY `uq_staff_driver` (`driver_id`),
+  CONSTRAINT `fk_staff_teacher` FOREIGN KEY (`teacher_id`) REFERENCES `teacher_details` (`teacher_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_staff_driver` FOREIGN KEY (`driver_id`) REFERENCES `transport_drivers` (`driver_id`) ON DELETE CASCADE,
+  CONSTRAINT `ck_staff_source` CHECK ((teacher_id IS NULL OR driver_id IS NULL) AND (driver_id IS NULL OR category='non_teaching'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `staff_attendance` (
+  `staff_id` bigint unsigned NOT NULL,
+  `date` date NOT NULL,
+  `status` enum('Present','Absent') NOT NULL,
+  `time_in` varchar(20) DEFAULT '09:00',
+  `time_out` varchar(20) DEFAULT '16:00',
+  PRIMARY KEY (`staff_id`,`date`),
+  CONSTRAINT `fk_staff_attendance_employee` FOREIGN KEY (`staff_id`) REFERENCES `staff_employees` (`staff_id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+START TRANSACTION;
+-- A missing explicit classification deliberately fails the NOT NULL check.
+INSERT INTO staff_employees(staff_key, category, teacher_id)
+SELECT CONCAT('teacher_',t.teacher_id),
+ CASE JSON_UNQUOTE(JSON_EXTRACT(s.setting_value,CONCAT('$."',t.teacher_id,'"')))
+ WHEN 'teaching' THEN 'teaching' WHEN 'non_teaching' THEN 'non_teaching' END,t.teacher_id
+FROM teacher_details t LEFT JOIN school_settings s ON s.setting_key='staff_directory_types';
+
+INSERT INTO staff_employees(staff_key,category,driver_id)
+SELECT CONCAT('driver_',driver_id),'non_teaching',driver_id FROM transport_drivers;
+
+INSERT INTO staff_employees(staff_key,category,profile)
+SELECT j.staff_key,IF(j.teaching=1,'teaching','non_teaching'),JSON_EXTRACT(s.setting_value,CONCAT('$[',j.ord-1,']'))
+FROM school_settings s JOIN JSON_TABLE(
+ IF(s.setting_key='salary_custom_staff',s.setting_value,'[]'),'$[*]'
+ COLUMNS(ord FOR ORDINALITY, staff_key VARCHAR(50) PATH '$.staff_key' ERROR ON EMPTY,
+ teaching INT PATH '$.is_teaching' DEFAULT '0' ON EMPTY)) j
+WHERE s.setting_key='salary_custom_staff';
+COMMIT;
+
+ALTER TABLE salary_payments ADD CONSTRAINT fk_salary_payment_employee FOREIGN KEY (staff_key) REFERENCES staff_employees(staff_key) ON DELETE RESTRICT;
+ALTER TABLE salary_staff_components ADD CONSTRAINT fk_salary_component_employee FOREIGN KEY (staff_key) REFERENCES staff_employees(staff_key) ON DELETE RESTRICT;
+ALTER TABLE salary_staff_payment_profiles ADD CONSTRAINT fk_salary_profile_employee FOREIGN KEY (staff_key) REFERENCES staff_employees(staff_key) ON DELETE RESTRICT;

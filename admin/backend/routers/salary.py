@@ -33,6 +33,7 @@ from typing import Optional
 import mysql.connector
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from services.staff_directory import roster
 from database import db_cursor
 from models.salary import (
     SalaryBankIn,
@@ -41,14 +42,13 @@ from models.salary import (
     SalaryStructureBulk,
     SalaryTypeIn,
 )
-from routers.non_teaching_staff import get_department_for_post, is_non_teaching_post
+from routers.non_teaching_staff import get_department_for_post
 from services.salary_calc import (
     BASIC_CODE,
     SECTIONS,
     academic_year_periods,
     breakdown_from_json,
     breakdown_to_json,
-    classify_section,
     compute_breakdown,
     default_academic_year,
     india_today,
@@ -192,13 +192,6 @@ def _json_value(raw):
 
 
 # --------------------------------------------------------------------------- data loading
-def _setting(cursor, key: str, default):
-    cursor.execute("SELECT setting_value FROM school_settings WHERE setting_key = %s", (key,))
-    row = cursor.fetchone()
-    value = _json_value(row.get("setting_value")) if row else None
-    return value if isinstance(value, type(default)) else default
-
-
 def _load_heads(cursor) -> list[dict]:
     """Active salary types: Basic Pay first, then earnings, then deductions."""
     cursor.execute(
@@ -220,63 +213,10 @@ def _load_components(cursor) -> dict:
 
 def _load_staff(cursor) -> list[dict]:
     """Everyone who can be paid, each in exactly one section."""
-    directory_types = _setting(cursor, "staff_directory_types", {})
-    staff, seen = [], set()
-
-    cursor.execute(
-        """SELECT td.teacher_id, td.full_name, tpd.post
-           FROM teacher_details td
-           LEFT JOIN teacher_personal_details tpd ON tpd.teacher_id = td.teacher_id"""
-    )
-    for row in cursor.fetchall():
-        teacher_id = row["teacher_id"]
-        post = row.get("post") or ""
-        section = classify_section(directory_types.get(str(teacher_id)), post, is_non_teaching_post)
-        teaching = section == "teaching"
-        staff.append({
-            "staff_key": f"teacher_{teacher_id}",
-            "staff_id": str(teacher_id) if teaching else f"EMP-{1000 + teacher_id}",
-            "full_name": row["full_name"],
-            "post": post or ("Faculty" if teaching else "Employee"),
-            "section": section,
-            "department": "Teaching" if teaching else get_department_for_post(post),
-        })
-
-    try:
-        cursor.execute("SELECT driver_id, full_name FROM transport_drivers")
-        for row in cursor.fetchall():
-            staff.append({
-                "staff_key": f"driver_{row['driver_id']}",
-                "staff_id": f"DRV-{100 + row['driver_id']}",
-                "full_name": row["full_name"],
-                "post": "School Bus Driver",
-                "section": "non_teaching",
-                "department": "Transport",
-            })
-    except mysql.connector.Error:
-        logger.warning("transport_drivers could not be read; drivers are left out of payroll.", exc_info=True)
-
-    for custom in _setting(cursor, "salary_custom_staff", []):
-        if not isinstance(custom, dict) or not custom.get("staff_key") or not custom.get("full_name"):
-            continue
-        teaching = bool(custom.get("is_teaching", False))
-        staff.append({
-            "staff_key": str(custom["staff_key"]),
-            "staff_id": str(custom.get("staff_id") or custom["staff_key"]),
-            "full_name": str(custom["full_name"]),
-            "post": str(custom.get("post") or ("Faculty" if teaching else "Employee")),
-            "section": "teaching" if teaching else "non_teaching",
-            "department": str(custom.get("department") or ("Teaching" if teaching else "Support Staff")),
-        })
-
-    unique = []
-    for person in staff:
-        if person["staff_key"] in seen:
-            continue
-        seen.add(person["staff_key"])
-        unique.append(person)
-    unique.sort(key=lambda p: (p["section"] != "teaching", p["full_name"].lower(), p["staff_key"]))
-    return unique
+    staff = roster(cursor)
+    for row in staff:
+        row["department"] = "Teaching" if row["section"] == "teaching" else get_department_for_post(row["post"])
+    return staff
 
 
 def _staff_with_pay(staff: list[dict], heads: list[dict], components: dict) -> list[dict]:

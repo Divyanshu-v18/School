@@ -191,7 +191,10 @@ def add_transport_driver(driver: TransportDriver):
                     driver.status,
                 ),
             )
-            return {"message": "Driver added successfully", "driver_id": cur.lastrowid}
+            driver_id = cur.lastrowid
+            cur.execute("INSERT INTO staff_employees(staff_key,category,driver_id) VALUES (%s,'non_teaching',%s)",
+                        (f"driver_{driver_id}", driver_id))
+            return {"message": "Driver added successfully", "driver_id": driver_id}
     except HTTPException:
         raise
     except Exception:
@@ -221,7 +224,11 @@ def delete_transport_driver(driver_id: int):
             c_row = cur.fetchone()
             has_components = int(c_row["cnt"] if isinstance(c_row, dict) else c_row[0]) > 0 if c_row else False
 
-            if has_payments or has_components:
+            cur.execute("SELECT 1 FROM salary_staff_payment_profiles WHERE staff_key=%s", (staff_key,))
+            has_bank = bool(cur.fetchone())
+            cur.execute("SELECT 1 FROM staff_attendance a JOIN staff_employees e USING(staff_id) WHERE e.driver_id=%s LIMIT 1", (driver_id,))
+            has_attendance = bool(cur.fetchone())
+            if has_payments or has_components or has_bank or has_attendance:
                 raise HTTPException(
                     status_code=409,
                     detail="Cannot delete driver with existing salary records or salary structures. Preserving financial history is required.",

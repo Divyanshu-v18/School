@@ -89,6 +89,8 @@ def test_db(monkeypatch):
         );
         INSERT INTO teacher_details (teacher_id, full_name) VALUES (1, 'Rahul Sharma');
 
+        CREATE TABLE staff_employees (teacher_id INTEGER UNIQUE, category TEXT);
+        INSERT INTO staff_employees VALUES (1,'teaching');
         CREATE TABLE subjects (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
@@ -464,6 +466,7 @@ def test_create_and_edit_subject_with_class_teacher_assignments(test_db):
 
     # Add a second teacher to test per-class teacher selection
     test_db.execute("INSERT INTO teacher_details (teacher_id, full_name) VALUES (2, 'Neha Gupta')")
+    test_db.execute("INSERT INTO staff_employees VALUES (2,'teaching')")
     test_db.commit()
 
     # 1. Create subject with one class and one teacher

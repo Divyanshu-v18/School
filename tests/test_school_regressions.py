@@ -68,6 +68,9 @@ def test_vehicle_capacity():
 def test_delete_preserves_history(monkeypatch, router, parent, key, history, history_key, value, delete):
     with sqlite3.connect(":memory:") as db:
         db.execute(f"CREATE TABLE {parent} ({key} INTEGER PRIMARY KEY)")
+        if router is teachers:
+            db.execute("CREATE TABLE staff_employees (teacher_id INTEGER, category TEXT)")
+            db.execute("INSERT INTO staff_employees VALUES (1,'teaching')")
         db.execute(f"CREATE TABLE {history} ({history_key})")
         db.execute(f"INSERT INTO {parent} VALUES (1)")
         db.execute(f"INSERT INTO {history} VALUES (?)", (value,))

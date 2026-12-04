@@ -550,7 +550,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             searchLabel.textContent =
                 target === "student"
                     ? "Search Student"
-                    : "Search Teacher";
+                    : "Search Staff";
 
         }
 
@@ -559,7 +559,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             searchInput.placeholder =
                 target === "student"
                     ? "Search by name or student ID..."
-                    : "Search by name or teacher ID...";
+                    : "Search by name or staff ID...";
 
         }
 
@@ -568,7 +568,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             kpiTotalLabel.textContent =
                 target === "student"
                     ? "Total Students"
-                    : "Total Teachers";
+                    : "Total Staff";
 
         }
 
@@ -593,7 +593,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const endpoint =
             currentTarget === "student"
                 ? "/students"
-                : "/teachers";
+                : "/staff-attendance/roster";
 
         const key =
             currentTarget === "student"
@@ -621,7 +621,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             return roster
                 .filter((teacher) => {
 
-                    const id = teacher.teacher_id;
+                    const id = teacher.staff_id;
 
                     return id !== undefined &&
                         id !== null &&
@@ -630,9 +630,9 @@ document.addEventListener("DOMContentLoaded", async () => {
                 })
                 .map((teacher) => ({
 
-                    id: String(teacher.teacher_id),
+                    id: String(teacher.staff_id),
 
-                    teacher_id: teacher.teacher_id,
+                    staff_id: teacher.staff_id,
 
                     teacher_name: String(
                         teacher.full_name || "—"
@@ -725,7 +725,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const endpoint =
             currentTarget === "student"
                 ? "/attendance"
-                : "/teacher-attendance";
+                : "/staff-attendance";
 
         const query = new URLSearchParams({
             date_val: selectedDate
@@ -777,7 +777,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const idField =
             currentTarget === "student"
                 ? "student_id"
-                : "teacher_id";
+                : "staff_id";
 
         const attendanceMap = createAttendanceMap(
             attendance,
@@ -851,7 +851,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const idField =
             currentTarget === "student"
                 ? "student_id"
-                : "teacher_id";
+                : "staff_id";
 
         dailyResults.forEach(({ date, attendance }) => {
 
@@ -1047,7 +1047,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
                 : [
                     record.teacher_name,
-                    record.teacher_id,
+                    record.staff_id,
                     record.post
                 ];
 
@@ -1086,8 +1086,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             ]
 
             : [
-                "Teacher ID",
-                "Teacher Name",
+                "Staff ID",
+                "Staff Name",
                 "Designation / Post",
                 "Attendance Status"
             ];
@@ -1143,7 +1143,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             } else {
 
                 row.appendChild(
-                    createCell(`#${record.teacher_id}`)
+                    createCell(`#${record.staff_id}`)
                 );
 
                 row.appendChild(
@@ -1205,7 +1205,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             createCell(
                 currentTarget === "student"
                     ? "Student Name"
-                    : "Teacher Name",
+                    : "Staff Name",
                 "th"
             )
         );
@@ -1690,9 +1690,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         // Teacher times are left out on purpose: the server keeps the stored
         // times of an existing record and uses the defaults for a new one.
         return records.map((record) => ({
-            teacher_id: Number(record.teacher_id),
-            teacher_name: record.teacher_name,
-            post: record.post,
+            staff_id: Number(record.staff_id),
             date: loadedDate,
             status: record.status
         }));
@@ -1721,9 +1719,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         updateEditUI();
 
         const endpoint =
-            currentTarget === "student" ? "/attendance" : "/teacher-attendance";
+            currentTarget === "student" ? "/attendance" : "/staff-attendance";
 
-        const noun = currentTarget === "student" ? "student" : "teacher";
+        const noun = currentTarget === "student" ? "student" : "staff member";
 
         let savedCount = 0;
 
