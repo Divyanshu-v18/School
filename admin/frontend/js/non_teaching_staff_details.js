@@ -599,17 +599,12 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         if (type === "attendance") {
-            if (!currentStaffKey.startsWith("teacher_")) {
-                renderAttendance([], "Attendance records are not tracked here for transport drivers.");
-                return;
-            }
-            const tId = currentStaffKey.replace("teacher_", "");
             const bodyEl = document.getElementById("attendanceBody");
             if (bodyEl) {
                 bodyEl.innerHTML = '<tr><td colspan="4" class="table-empty">Loading attendance records...</td></tr>';
             }
             try {
-                const data = await apiRequest("GET", `/teacher-attendance?teacher_id=${encodeURIComponent(tId)}`);
+                const data = await apiRequest("GET", `/staff-attendance?staff_key=${encodeURIComponent(currentStaffKey)}`);
                 const rows = asRows(data);
                 cache.attendance = rows;
                 renderAttendance(rows);

@@ -45,7 +45,6 @@ from routers.auth import (
     SESSION_COOKIE_NAME,
     get_authenticated_user,
     require_admin_session,
-    provision_configured_admin,
 )
 
 from rbac import require_permission
@@ -60,7 +59,7 @@ if _ENV_FILE.is_file():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Provision the configured admin before serving requests."""
+    """Prepare and reconcile the fee ledger before serving requests."""
     from services.fee_defaults import startup_defaults
     from database import db_cursor
     def prepare_fees():
@@ -72,7 +71,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await run_in_threadpool(prepare_fees)
     from routers.fees import reconcile
     await run_in_threadpool(reconcile)
-    await run_in_threadpool(provision_configured_admin)
     yield
 
 

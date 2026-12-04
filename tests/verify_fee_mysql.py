@@ -38,8 +38,6 @@ def run(socket):
         DB_USER="root",
         DB_PASSWORD="fixture",
         DB_NAME=name,
-        ADMIN_USERNAME="audit@example.invalid",
-        ADMIN_PASSWORD=password,
         CORS_ALLOWED_ORIGINS=origin,
         SESSION_COOKIE_SECURE="false",
         SESSION_COOKIE_SAMESITE="lax",
@@ -55,6 +53,9 @@ def run(socket):
         user="root",
         database=name,
     )
+    from setup_first_admin import create_first_admin
+    username = "audit@example.invalid"
+    create_first_admin(f"127.0.0.1:1/{name}", username, password, "Fixture administrator")
     fees._today = lambda: date(2026, 4, 10)
     year = "2026-2027"
     with TestClient(main.app, headers={"Origin": origin}) as client:
@@ -68,7 +69,7 @@ def run(socket):
             "POST",
             "/api/auth/login",
             dict(
-                username=os.environ["ADMIN_USERNAME"], password=password, role="admin"
+                username=username, password=password, role="admin"
             ),
         )
         request("POST", "/settings/classes", dict(name="8", sections=["A"]))

@@ -6,7 +6,8 @@ including administrative, transport/drivers, accounts, library, and support staf
 
 import json
 import logging
-import datetime
+from uuid import uuid4
+from services.staff_directory import office_member, office_details
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
@@ -86,12 +87,6 @@ def _set_setting(cursor, key: str, value) -> None:
     )
 
 
-def _get_staff_directory_types(cursor) -> dict:
-    """Read explicit Teacher/Non-Teaching section membership."""
-    directory_types = _get_setting(cursor, "staff_directory_types", default={})
-    return directory_types if isinstance(directory_types, dict) else {}
-
-
 def _get_staff_profiles(cursor) -> dict:
     """Read per-staff metadata (blank optional fields and explicit department)."""
     profiles = _get_setting(cursor, "non_teaching_staff_profiles", default={})
@@ -100,15 +95,6 @@ def _get_staff_profiles(cursor) -> dict:
 
 def _is_blank(val) -> bool:
     return val is None or (isinstance(val, str) and not val.strip())
-
-
-def _collect_blank_fields(staff: NonTeachingStaffIn) -> list[str]:
-    optional_fields = (
-        "date_of_birth", "category", "blood_group",
-        "house_no", "street", "city", "state", "pincode",
-        "date_of_joining", "joining_no", "aadhar_no", "qualification", "cl"
-    )
-    return [f for f in optional_fields if _is_blank(getattr(staff, f, None))]
 
 
 @router.get("")
@@ -124,56 +110,48 @@ def list_non_teaching_staff():
                 SELECT
                     td.teacher_id,
                     td.full_name,
-                    td.phone,
+                    e.staff_id, td.phone,
                     td.email,
                     td.gender,
                     tpd.post,
                     tpd.qualification,
                     tpd.date_of_joining,
                     tpd.cl
-                FROM teacher_details td
+                FROM teacher_details td JOIN staff_employees e ON e.teacher_id=td.teacher_id AND e.category='non_teaching'
                 LEFT JOIN teacher_personal_details tpd ON td.teacher_id = tpd.teacher_id
                 ORDER BY td.teacher_id
                 """
             )
             all_teachers = cursor.fetchall()
-            directory_types = _get_staff_directory_types(cursor)
             profiles = _get_staff_profiles(cursor)
             for t in all_teachers:
                 post = t.get("post") or "Employee"
-                # Explicit section membership takes precedence.  The post
-                # check keeps existing installations working until each older
-                # record has been edited or re-saved.
-                registered_type = directory_types.get(str(t["teacher_id"]))
-                if registered_type == "non_teaching" or (
-                    registered_type is None and is_non_teaching_post(post)
-                ):
-                    t_id = t["teacher_id"]
-                    meta = profiles.get(str(t_id), {})
-                    blanks = set(meta.get("blank_fields", []))
-                    staff_list.append({
-                        "staff_key": f"teacher_{t_id}",
-                        "raw_id": t_id,
-                        "staff_id": f"EMP-{1000 + t_id}",
-                        "full_name": t["full_name"],
-                        "phone": t.get("phone") or "",
-                        "email": t.get("email") or "",
-                        "gender": t.get("gender") or "",
-                        "post": post,
-                        "department": meta.get("department") or get_department_for_post(post),
-                        "qualification": None if "qualification" in blanks else t.get("qualification"),
-                        "date_of_joining": None if "date_of_joining" in blanks else (str(t.get("date_of_joining")) if t.get("date_of_joining") else None),
-                        "cl_balance": None if "cl" in blanks else t.get("cl"),
-                        "source": "employee"
-                    })
+                t_id = t["teacher_id"]
+                meta = profiles.get(str(t_id), {})
+                blanks = set(meta.get("blank_fields", []))
+                staff_list.append({
+                    "staff_key": f"teacher_{t_id}",
+                    "raw_id": t_id,
+                    "staff_id": t["staff_id"],
+                    "full_name": t["full_name"],
+                    "phone": t.get("phone") or "",
+                    "email": t.get("email") or "",
+                    "gender": t.get("gender") or "",
+                    "post": post,
+                    "department": meta.get("department") or get_department_for_post(post),
+                    "qualification": None if "qualification" in blanks else t.get("qualification"),
+                    "date_of_joining": None if "date_of_joining" in blanks else (str(t.get("date_of_joining")) if t.get("date_of_joining") else None),
+                    "cl_balance": None if "cl" in blanks else t.get("cl"),
+                    "source": "employee"
+                })
 
             # 2. Transport drivers from transport_drivers
             try:
                 cursor.execute(
                     """
-                    SELECT d.driver_id, d.full_name, d.phone, d.license_number, d.status,
+                    SELECT e.staff_id,d.driver_id, d.full_name, d.phone, d.license_number, d.status,
                            v.vehicle_number, v.route_name
-                    FROM transport_drivers d
+                    FROM transport_drivers d JOIN staff_employees e ON e.driver_id=d.driver_id
                     LEFT JOIN transport_vehicles v ON d.vehicle_id = v.vehicle_id
                     ORDER BY d.driver_id
                     """
@@ -184,7 +162,7 @@ def list_non_teaching_staff():
                     staff_list.append({
                         "staff_key": f"driver_{d_id}",
                         "raw_id": d_id,
-                        "staff_id": f"DRV-{100 + d_id}",
+                        "staff_id": d["staff_id"],
                         "full_name": d["full_name"],
                         "phone": d.get("phone") or "-",
                         "email": f"driver{d_id}@abcpublic.edu",
@@ -202,12 +180,10 @@ def list_non_teaching_staff():
             except Exception as exc:
                 logger.warning("Error fetching drivers: %s", exc)
 
-            # 3. Custom staff from school_settings
-            custom_staff = _get_setting(cursor, "salary_custom_staff", default=[])
-            for cs in custom_staff:
-                if not cs.get("is_teaching", False):
-                    staff_list.append(cs)
-
+            cursor.execute("SELECT * FROM staff_employees WHERE category='non_teaching' AND teacher_id IS NULL AND driver_id IS NULL")
+            for row in cursor.fetchall():
+                detail = office_details(row)
+                staff_list.append({k: detail.get(k) for k in ("staff_key","staff_id","full_name","post","department","phone","email","source")})
             return staff_list
     except Exception:
         logger.exception("Error listing non-teaching staff")
@@ -219,9 +195,12 @@ def get_non_teaching_staff_details(staff_key: str):
     """Retrieve complete profile, address, and employment details for a non-teaching staff member."""
     try:
         with db_cursor(dictionary=True) as (cursor, _):
+            member = office_member(cursor, staff_key)
+            if member["profile"] is not None:
+                return office_details(member)
             # Check if this is a driver
-            if staff_key.startswith("driver_") or staff_key.startswith("DRV-"):
-                driver_id = int(staff_key.split("_")[-1].replace("DRV-", ""))
+            if member["driver_id"] is not None:
+                driver_id = member["driver_id"]
                 cursor.execute(
                     """
                     SELECT d.*, v.vehicle_number, v.vehicle_type, v.route_name
@@ -237,7 +216,7 @@ def get_non_teaching_staff_details(staff_key: str):
 
                 return {
                     "staff_key": f"driver_{driver_id}",
-                    "staff_id": f"DRV-{100 + driver_id}",
+                    "staff_id": member["staff_id"],
                     "full_name": driver["full_name"],
                     "phone": driver["phone"],
                     "email": f"driver{driver_id}@abcpublic.edu",
@@ -267,7 +246,7 @@ def get_non_teaching_staff_details(staff_key: str):
                 }
 
             # Check in teacher_details
-            t_id = int(staff_key.split("_")[-1].replace("EMP-", ""))
+            t_id = member["teacher_id"]
             cursor.execute(
                 """
                 SELECT
@@ -307,7 +286,7 @@ def get_non_teaching_staff_details(staff_key: str):
 
             return {
                 "staff_key": f"teacher_{t_id}",
-                "staff_id": f"EMP-{1000 + t_id}",
+                "staff_id": member["staff_id"],
                 "full_name": staff["full_name"],
                 "date_of_birth": val("date_of_birth", dob_raw),
                 "phone": staff["phone"],
@@ -341,80 +320,27 @@ def get_non_teaching_staff_details(staff_key: str):
         raise HTTPException(status_code=500, detail="Could not retrieve staff details.")
 
 
+def check_office_contact(cursor, staff, exclude_key=""):
+    cursor.execute("""SELECT teacher_id FROM teacher_details WHERE phone=%s OR email=%s
+        UNION ALL SELECT staff_id FROM staff_employees WHERE staff_key<>%s
+          AND (JSON_UNQUOTE(JSON_EXTRACT(profile,'$.phone'))=%s
+            OR JSON_UNQUOTE(JSON_EXTRACT(profile,'$.email'))=%s) LIMIT 1""",
+        (staff.phone, staff.email, exclude_key, staff.phone, staff.email))
+    if cursor.fetchone():
+        raise HTTPException(409, "Employee contact details already in use.")
+
+
 @router.post("")
 def add_non_teaching_staff(staff: NonTeachingStaffIn):
     """Register a new non-teaching staff member."""
     try:
         with db_cursor(dictionary=True, autocommit=True) as (cursor, _):
-            # Check uniqueness
-            cursor.execute("SELECT teacher_id FROM teacher_details WHERE phone = %s OR email = %s", (staff.phone, staff.email))
-            if cursor.fetchone():
-                raise HTTPException(status_code=400, detail="A staff member with this phone or email already exists.")
-
-            blank_fields = _collect_blank_fields(staff)
-            dob = staff.date_of_birth.isoformat() if staff.date_of_birth else "1992-01-01"
-            category = (staff.category or "").strip() or "General"
-            blood_group = (staff.blood_group or "").strip() or "B+"
-            cursor.execute(
-                """
-                INSERT INTO teacher_details (full_name, date_of_birth, gender, category, blood_group, phone, email)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-                """,
-                (staff.full_name, dob, staff.gender, category, blood_group, staff.phone, staff.email)
-            )
-            t_id = cursor.lastrowid
-
-            cursor.execute(
-                """
-                INSERT INTO teacher_address (teacher_id, house_no, street, city, state, pincode)
-                VALUES (%s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    t_id,
-                    (staff.house_no or "").strip() or None,
-                    (staff.street or "").strip() or "",
-                    (staff.city or "").strip() or "",
-                    (staff.state or "").strip() or "",
-                    (staff.pincode or "").strip() or "000000",
-                )
-            )
-
-            doj = staff.date_of_joining.isoformat() if staff.date_of_joining else datetime.date.today().isoformat()
-            joining_no = (staff.joining_no or "").strip() or None
-            aadhar = (staff.aadhar_no or "").strip() or f"0000{t_id:08d}"[:12]
-            qualification = ((staff.qualification or "").strip() or "")[:30]
-            cl_val = staff.cl if staff.cl is not None else 0
-
-            cursor.execute(
-                """
-                INSERT INTO teacher_personal_details (teacher_id, date_of_joining, joining_no, aadhar_no, qualification, post, cl)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-                """,
-                (t_id, doj, joining_no, aadhar, qualification, staff.post, cl_val)
-            )
-
-            # teacher_details is shared with the Teacher module.  Record the
-            # owning section so Salary can fetch this person as non-teaching
-            # staff without relying on designation keywords.
-            directory_types = _get_staff_directory_types(cursor)
-            directory_types[str(t_id)] = "non_teaching"
-            _set_setting(cursor, "staff_directory_types", directory_types)
-
-            profiles = _get_staff_profiles(cursor)
-            profiles[str(t_id)] = {
-                "blank_fields": blank_fields,
-                "department": (staff.department or "").strip() or None,
-            }
-            _set_setting(cursor, "non_teaching_staff_profiles", profiles)
-
-            return {
-                "message": "Non-teaching staff member added successfully",
-                "staff_key": f"teacher_{t_id}",
-                "staff_id": f"EMP-{1000 + t_id}",
-                "full_name": staff.full_name,
-                "post": staff.post,
-                "department": (staff.department or "").strip() or get_department_for_post(staff.post)
-            }
+            check_office_contact(cursor, staff)
+            key = "employee_" + uuid4().hex
+            cursor.execute("INSERT INTO staff_employees(staff_key,category,profile) VALUES (%s,'non_teaching',%s)",
+                           (key, staff.model_dump_json()))
+            return {"message":"Staff member registered", "staff_id":cursor.lastrowid,"staff_key":key,
+                    "full_name":staff.full_name,"post":staff.post,"department":staff.department}
     except HTTPException:
         raise
     except Exception:
@@ -427,6 +353,12 @@ def update_non_teaching_staff(staff_key: str, staff: NonTeachingStaffIn):
     """Update details for an existing non-teaching staff member."""
     try:
         with db_cursor(dictionary=True, autocommit=True) as (cursor, _):
+            member = office_member(cursor, staff_key, lock=True)
+            if member["profile"] is not None:
+                check_office_contact(cursor, staff, staff_key)
+                cursor.execute("UPDATE staff_employees SET profile=JSON_MERGE_PATCH(profile,%s) WHERE staff_id=%s",
+                               (staff.model_dump_json(exclude_unset=True),member["staff_id"]))
+                return {"message":"Staff member updated successfully"}
             if staff_key.startswith("driver_"):
                 driver_id = int(staff_key.replace("driver_", ""))
                 cursor.execute(
@@ -439,7 +371,7 @@ def update_non_teaching_staff(staff_key: str, staff: NonTeachingStaffIn):
                 )
                 return {"message": "Driver staff record updated successfully"}
 
-            t_id = int(staff_key.split("_")[-1].replace("EMP-", ""))
+            t_id = member["teacher_id"]
             profiles = _get_staff_profiles(cursor)
             existing_meta = profiles.get(str(t_id), {})
             blanks = set(existing_meta.get("blank_fields", []))
@@ -506,6 +438,8 @@ def update_non_teaching_staff(staff_key: str, staff: NonTeachingStaffIn):
             _set_setting(cursor, "non_teaching_staff_profiles", profiles)
 
             return {"message": "Staff member updated successfully"}
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Error updating non-teaching staff")
         raise HTTPException(status_code=500, detail="Could not update staff member.")
@@ -516,6 +450,7 @@ def delete_non_teaching_staff(staff_key: str):
     """Delete a non-teaching staff member."""
     try:
         with db_cursor(dictionary=True, autocommit=True) as (cursor, _):
+            member = office_member(cursor, staff_key, lock=True)
             # Financial integrity check: Do not delete staff if salary records exist
             cursor.execute("SELECT COUNT(*) AS cnt FROM salary_payments WHERE staff_key = %s", (staff_key,))
             p_row = cursor.fetchone()
@@ -525,18 +460,28 @@ def delete_non_teaching_staff(staff_key: str):
             c_row = cursor.fetchone()
             has_components = int(c_row["cnt"] if isinstance(c_row, dict) else c_row[0]) > 0 if c_row else False
 
-            if has_payments or has_components:
+            cursor.execute("SELECT 1 FROM salary_staff_payment_profiles WHERE staff_key=%s", (staff_key,))
+            has_bank = bool(cursor.fetchone())
+            cursor.execute("SELECT 1 FROM staff_attendance WHERE staff_id=%s LIMIT 1", (member["staff_id"],))
+            has_attendance = bool(cursor.fetchone())
+            if member["teacher_id"] is not None:
+                cursor.execute("SELECT 1 FROM teacher_attendance WHERE teacher_id=%s LIMIT 1",(member["teacher_id"],))
+                has_attendance = has_attendance or bool(cursor.fetchall())
+            if has_payments or has_components or has_bank or has_attendance:
                 raise HTTPException(
                     status_code=409,
-                    detail="Cannot delete staff member with existing salary records or salary structures. Preserving financial history is required.",
+                    detail="Attendance or payroll records prevent deletion.",
                 )
 
+            if member["profile"] is not None:
+                cursor.execute("DELETE FROM staff_employees WHERE staff_id=%s", (member["staff_id"],))
+                return {"message":"Staff member deleted successfully"}
             if staff_key.startswith("driver_"):
                 driver_id = int(staff_key.replace("driver_", ""))
                 cursor.execute("DELETE FROM transport_drivers WHERE driver_id = %s", (driver_id,))
                 return {"message": "Driver staff record deleted successfully"}
 
-            t_id = int(staff_key.split("_")[-1].replace("EMP-", ""))
+            t_id = member["teacher_id"]
             cursor.execute("DELETE FROM teacher_details WHERE teacher_id = %s", (t_id,))
             return {"message": "Staff member deleted successfully"}
     except HTTPException:

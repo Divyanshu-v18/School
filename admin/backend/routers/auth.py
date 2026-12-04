@@ -69,10 +69,6 @@ if SESSION_COOKIE_SAMESITE == "none" and not SESSION_COOKIE_SECURE:
 
 LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW_SECONDS = 5, 15 * 60
 LOGIN_ATTEMPTS = defaultdict(deque)
-ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "").strip().lower()
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
-if not ADMIN_USERNAME or not ADMIN_PASSWORD:
-    raise RuntimeError("ADMIN_USERNAME and ADMIN_PASSWORD must be configured")
 
 class LoginRequest(BaseModel):
     username: str = Field(min_length=3, max_length=255)
@@ -118,20 +114,6 @@ def _create_db_session(user: dict, token: str) -> None:
     except Exception as exc:
         logger.exception("Database error while creating user session")
         raise HTTPException(503, "Authentication service is temporarily unavailable.") from exc
-
-def provision_configured_admin() -> None:
-    """Create the configured bootstrap admin once, without modifying an existing account."""
-    try:
-        with db_cursor() as (cur, _):
-            cur.execute("SELECT user_id FROM app_users WHERE username=%s", (ADMIN_USERNAME,))
-            if cur.fetchone() is None:
-                cur.execute(
-                    "INSERT INTO app_users (username,password_hash,role,display_name) VALUES (%s,%s,'admin','Administrator')",
-                    (ADMIN_USERNAME, _hash_password(ADMIN_PASSWORD)),
-                )
-    except Exception as exc:
-        logger.exception("Database error while provisioning default admin")
-        raise RuntimeError("Unable to provision the required database-backed administrator account.") from exc
 
 def get_authenticated_user(
     authorization: Optional[str] = None,
@@ -220,14 +202,22 @@ def verify_session(request: Request, authorization: Optional[str] = Header(None)
         ),
     }
 
+def insert_account(cur, user: UserCreate) -> dict:
+    username = user.username.strip().lower()
+    cur.execute(
+        "INSERT INTO app_users (username,password_hash,role,display_name) VALUES (%s,%s,%s,%s)",
+        (username, _hash_password(user.password), user.role, user.display_name.strip()),
+    )
+    return {"user_id": cur.lastrowid, "username": username, "role": user.role}
+
+
 @router.post("/users")
 def create_user(user: UserCreate, request: Request, authorization: Optional[str] = Header(None)):
     require_admin_session(request, authorization)
     if user.role not in ROLES: raise HTTPException(422, "Invalid role.")
     try:
         with db_cursor() as (cur, _):
-            cur.execute("INSERT INTO app_users (username,password_hash,role,display_name) VALUES (%s,%s,%s,%s)", (user.username.strip().lower(), _hash_password(user.password), user.role, user.display_name.strip()))
-            return {"user_id": cur.lastrowid, "username": user.username.strip().lower(), "role": user.role}
+            return insert_account(cur, user)
     
     except mysql.connector.IntegrityError as exc:
         if exc.errno == 1062:  # MySQL duplicate-entry error

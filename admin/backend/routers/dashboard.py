@@ -53,7 +53,7 @@ def get_dashboard_stats():
 
         with db_cursor(dictionary=True) as (cur_t, _):
             cur_t.execute(
-                "SELECT COUNT(*) AS total_teachers FROM teacher_details"
+                "SELECT COUNT(*) AS total_teachers FROM staff_employees WHERE category='teaching'"
             )
             total_teachers = cur_t.fetchone()["total_teachers"]
 

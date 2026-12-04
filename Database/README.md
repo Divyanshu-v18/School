@@ -1,6 +1,6 @@
 # School database setup
 
-The current baseline is the local `Database/FInal.sql` (case sensitive). It is a MySQL dump with table definitions, data, session directives and destructive restore statements. Keep it private. Piping the raw file into a server can select a different schema and replace existing tables.
+The distributable baseline is `Database/FInal.sql` (case sensitive). It contains only table definitions, ordered by foreign-key dependency. Keep populated exports and backups private and outside the repository. Never use a full dump to update this file.
 
 ## Initialize a new database
 
@@ -8,9 +8,9 @@ Use the backend Python environment with mysql-connector-python installed. On the
 
     admin/backend/venv/bin/python Database/initialize.py --socket /absolute/path/to/mysql.sock --user setup_operator --ask-password --database school_new
 
-The command creates the database exclusively, then installs the InnoDB tables in foreign-key order using their definitions in the consolidated file. It preserves declared column types, defaults, generated sequences, indexes, collation and constraints. No dump rows or accounts are imported. The application initializes protected fee-head configuration after creating the tables. Existing names are refused, including already-created empty databases. No API process calls the initializer. The current format supports mysqldump base tables; review the loader before introducing views, routines, triggers, standalone ALTER statements or a different dump format.
+The command creates the database exclusively, then installs the InnoDB tables in foreign-key order using their definitions in the consolidated file. It preserves declared column types, defaults, auto-increment column definitions, indexes, collation and constraints. No dump rows or accounts are imported. The application initializes protected fee-head configuration after creating the tables. Existing names are refused, including already-created empty databases. No API process calls the initializer. The current format supports MySQL SHOW CREATE TABLE definitions; review the loader before introducing views, routines, triggers, standalone ALTER statements or a different dump format.
 
-MySQL commits DDL individually. If creation stops midway, retain the incomplete database for diagnosis, correct the source issue, and initialize under a new unused name. Point the backend at the new database only after checking its catalog. Configure the application's DB_NAME, host, port, restricted runtime user and TLS separately. The normal backend lifespan provisions its configured bootstrap administrator. Keep the setup account separate from the runtime user.
+MySQL commits DDL individually. If creation stops midway, retain the incomplete database for diagnosis, correct the source issue, and initialize under a new unused name. Point the backend at the new database only after checking its catalog. Configure the application's DB_NAME, host, port, restricted runtime user and TLS separately. Startup leaves accounts unchanged. For a new installation, run `admin/backend/venv/bin/python admin/backend/setup_first_admin.py` from the repository root in an interactive terminal. Confirm the displayed database host, port and schema, and enter the new password at the hidden prompts. Setup refuses when an administrator already exists, including a disabled administrator. Subsequent account creation uses the existing administrator-authorized API. Keep the setup account separate from the runtime user.
 
 ## Upgrade an existing database
 
@@ -35,3 +35,7 @@ Review original receipts, class history, fee terms and old schedules. Supply a p
     python fee_cutover.py --apply-reviewed reviewed.json --database TARGET --cutoff YYYY-MM-DD
 
 Restart triggers reconciliation. Manual catch-up uses admin POST /fees/reconcile. For an approved Render Cron Job choose the backend repository and deployed revision, root admin/backend, same Python environment and dependency build as the web service, start command python reconcile_fees.py, schedule 35 18 * * * (00:05 Asia/Kolkata daily). Configure DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME and the same verified TLS CA as the web service. Grant transactional DML access; no DDL privilege is needed. Verify a manual run on staging before enabling production. No Render resources were provisioned.
+
+## Check the staged distribution
+
+Enable the versioned pre-commit hook on each checkout with `git config --local core.hooksPath .githooks` (integrate it with any existing hook manager first). Run `python3 Database/check_distribution.py` directly after staging changes. CI repeats this index check for pushes and pull requests. It rejects environment files, backups, additional SQL dumps, populated example settings, and non-schema statements in the baseline. Keep historical dumps out of artifacts and release archives as well.

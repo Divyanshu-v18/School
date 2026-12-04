@@ -10,6 +10,8 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
+from starlette.requests import Request
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -21,6 +23,9 @@ import rbac  # noqa: E402
 import routers.exams as exams_router  # noqa: E402
 import routers.subjects as subjects_router  # noqa: E402
 from main import app  # noqa: E402
+
+
+admin_request = Request({"type": "http", "state": {"user": {"id": 1, "role": "admin"}}})
 
 
 class _SQLiteCursorWrapper:
@@ -84,6 +89,8 @@ def test_db(monkeypatch):
         );
         INSERT INTO teacher_details (teacher_id, full_name) VALUES (1, 'Rahul Sharma');
 
+        CREATE TABLE staff_employees (teacher_id INTEGER UNIQUE, category TEXT);
+        INSERT INTO staff_employees VALUES (1,'teaching');
         CREATE TABLE subjects (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
@@ -224,13 +231,13 @@ def test_marks_require_class_membership_before_any_write(test_db):
             exams_router.upsert_exam_results_batch(exam, ResultBatchUpsert(
                 class_subject_id=cs, entries=[dict(student_id=101, marks_obtained=17),
                                               dict(student_id=sid, marks_obtained=18)]
-            ))
+            ), request=admin_request)
         assert err.value.status_code == 400
         assert test_db.execute("SELECT COUNT(*) FROM results").fetchone()[0] == 0
     exams_router.upsert_exam_results_batch(exam, ResultBatchUpsert(
         class_subject_id=cs, entries=[dict(student_id=101, marks_obtained=17)]
-    ))
-    report = exams_router.get_student_exam_report(exam, 101)
+    ), request=admin_request)
+    report = exams_router.get_student_exam_report(exam, 101, request=admin_request)
     assert (report["total_obtained"], report["total_max_marks"], report["percentage"]) == (17, 40, 42.5)
 
 
@@ -329,7 +336,7 @@ def test_subjects_lifecycle_and_exams_integration(test_db):
     # Override max_marks on one exam_class_subject and enter batch results
     exams_router.update_exam_class_subject(ecs10["id"], ExamClassSubjectUpdate(max_marks=80, is_active=True))
 
-    sheet = exams_router.get_exam_result_sheet(exam_id, class_id=3, class_subject_id=cs10_id)
+    sheet = exams_router.get_exam_result_sheet(exam_id, class_id=3, class_subject_id=cs10_id, request=admin_request)
     assert sheet["max_marks"] == 80
     assert len(sheet["students"]) == 2
 
@@ -341,6 +348,7 @@ def test_subjects_lifecycle_and_exams_integration(test_db):
                 class_subject_id=cs10_id,
                 entries=[ResultEntryItem(student_id=101, marks_obtained=85)],
             ),
+            request=admin_request,
         )
     assert over_exc.value.status_code == 400
 
@@ -353,6 +361,7 @@ def test_subjects_lifecycle_and_exams_integration(test_db):
                 ResultEntryItem(student_id=102, marks_obtained=60),
             ],
         ),
+        request=admin_request,
     )
     assert batch_res["saved_count"] == 2
     assert batch_res["max_marks"] == 80
@@ -364,19 +373,20 @@ def test_subjects_lifecycle_and_exams_integration(test_db):
             class_subject_id=cs10_id,
             entries=[ResultEntryItem(student_id=101, marks_obtained=76)],
         ),
+        request=admin_request,
     )
 
-    results = exams_router.get_exam_results(exam_id, class_subject_id=cs10_id)
+    results = exams_router.get_exam_results(exam_id, class_subject_id=cs10_id, request=admin_request)
     assert len(results) == 2
     assert results[0]["marks_obtained"] == 76
     assert results[0]["max_marks"] == 80
 
-    report = exams_router.get_student_exam_report(exam_id, 101)
+    report = exams_router.get_student_exam_report(exam_id, 101, request=admin_request)
     assert report["total_obtained"] == 76
     assert report["total_max_marks"] == 80
     assert report["percentage"] == 95.0
 
-    student_marks = exams_router.get_student_marks(101)
+    student_marks = exams_router.get_student_marks(101, request=admin_request)
     assert len(student_marks) == 1
     assert student_marks[0]["subject"] == "Advanced Mathematics"
     assert student_marks[0]["max_marks"] == 80
@@ -385,7 +395,7 @@ def test_subjects_lifecycle_and_exams_integration(test_db):
     ecs9 = next(r for r in ecs_rows if r["class_id"] == 2)
     exams_router.update_exam_class_subject(ecs9["id"], ExamClassSubjectUpdate(max_marks=None, is_active=False))
     with pytest.raises(HTTPException) as inactive_exc:
-        exams_router.get_exam_result_sheet(exam_id, class_id=2, class_subject_id=ecs9["class_subject_id"])
+        exams_router.get_exam_result_sheet(exam_id, class_id=2, class_subject_id=ecs9["class_subject_id"], request=admin_request)
     assert inactive_exc.value.status_code == 400
     add_cls_res = exams_router.add_exam_classes(exam_id, ExamAddClasses(class_ids=[1]))
     assert add_cls_res["added_classes"] == 1
@@ -456,6 +466,7 @@ def test_create_and_edit_subject_with_class_teacher_assignments(test_db):
 
     # Add a second teacher to test per-class teacher selection
     test_db.execute("INSERT INTO teacher_details (teacher_id, full_name) VALUES (2, 'Neha Gupta')")
+    test_db.execute("INSERT INTO staff_employees VALUES (2,'teaching')")
     test_db.commit()
 
     # 1. Create subject with one class and one teacher

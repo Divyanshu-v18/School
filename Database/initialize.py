@@ -1,4 +1,4 @@
-"""Create a new local MySQL database from the consolidated dump's table definitions."""
+"""Create a new local MySQL database from the schema-only baseline."""
 
 import argparse
 import sys
@@ -6,34 +6,32 @@ from getpass import getpass
 from pathlib import Path
 import re
 
-import mysql.connector
 
 SCHEMA = Path(__file__).with_name("FInal.sql")
+# Accept only the SHOW CREATE TABLE format used by the distributable baseline.
 TABLE = re.compile(
-    r"^CREATE TABLE `(\w+)` \(\n(?:  [^;\n]+\n)+\) ENGINE=InnoDB [^;\n]+;",
-    re.MULTILINE,
-)
-# These mysqldump records are never sent to MySQL.
-IGNORED = re.compile(
-    r"^(?:--|INSERT INTO `|DROP TABLE IF EXISTS `|LOCK TABLES `|UNLOCK TABLES;"
-    r"|CREATE DATABASE |USE `|SET (?:@@|@)|/\*!\d+ (?:SET |ALTER TABLE `\w+` (?:EN|DIS)ABLE KEYS))",
-    re.IGNORECASE,
+    r"CREATE TABLE `(\w+)` \(\n"
+    r"(?:  (?:`\w+` |PRIMARY KEY |UNIQUE KEY |KEY |CONSTRAINT `)[^;\n]+\n)+"
+    r"\) ENGINE=InnoDB DEFAULT CHARSET=\w+(?: COLLATE=\w+)?;"
 )
 
 
-def ordered_definitions():
-    source = SCHEMA.read_text(encoding="utf-8")
+def ordered_definitions(source=None):
+    if source is None:
+        source = SCHEMA.read_text(encoding="utf-8")
+    if any(marker in source for marker in ("/*", "--", "#")):
+        raise ValueError("Comments and executable dump directives are not permitted.")
     tables = {}
-    for match in TABLE.finditer(source):
-        name = match[1]
-        if name in tables:
-            raise ValueError(f"Duplicate definition for {name}")
-        tables[name] = match[0]
-    if not tables or any(
-        line.strip() and not IGNORED.match(line)
-        for line in TABLE.sub("", source).splitlines()
-    ):
-        raise ValueError("Unrecognized schema format. Review the dump before initializing.")
+    for statement in source.strip().split(";"):
+        if not statement.strip():
+            continue
+        ddl = statement.strip() + ";"
+        match = TABLE.fullmatch(ddl)
+        if not match or match[1] in tables:
+            raise ValueError("Expected unique CREATE TABLE definitions only.")
+        tables[match[1]] = ddl
+    if not tables:
+        raise ValueError("Empty school schema.")
     ordered = {}
     while len(ordered) < len(tables):
         previous = len(ordered)
@@ -47,6 +45,8 @@ def ordered_definitions():
 
 
 def main():
+    import mysql.connector
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket", required=True, type=Path)
     parser.add_argument("--user", required=True)

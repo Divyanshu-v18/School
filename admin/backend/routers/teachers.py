@@ -17,34 +17,6 @@ router = APIRouter(tags=["Teachers"])
 _TEACHER_STAFF_KEY_TABLES = ("salary_payments", "salary_staff_components", "salary_staff_payment_profiles")
 
 
-def _get_staff_directory_types(cursor) -> dict:
-    """Read explicit staff section membership from the shared settings store."""
-    cursor.execute("SELECT setting_value FROM school_settings WHERE setting_key = %s", ("staff_directory_types",))
-    row = cursor.fetchone()
-    setting_value = row.get("setting_value") if isinstance(row, dict) else (row[0] if row else None)
-    if not setting_value:
-        return {}
-    try:
-        value = json.loads(setting_value)
-        return value if isinstance(value, dict) else {}
-    except (TypeError, ValueError):
-        return {}
-
-
-def _set_staff_directory_type(cursor, teacher_id: int, staff_type: str) -> None:
-    """Mark which staff-management section owns this shared employee row."""
-    directory_types = _get_staff_directory_types(cursor)
-    directory_types[str(teacher_id)] = staff_type
-    cursor.execute(
-        """
-        INSERT INTO school_settings (setting_key, setting_value)
-        VALUES (%s, %s)
-        ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
-        """,
-        ("staff_directory_types", json.dumps(directory_types)),
-    )
-
-
 @router.post("/teachers")
 def add_teacher(teacher: Teacher):
     """Add a new teacher along with address and personal details."""
@@ -108,7 +80,8 @@ def add_teacher(teacher: Teacher):
 
                 # Salary reads this marker to keep all Teacher-section staff
                 # separate from Non-Teaching Staff-section personnel.
-                _set_staff_directory_type(cursor, teacher_id, "teaching")
+                cursor.execute("INSERT INTO staff_employees(staff_key,category,teacher_id) VALUES (%s,'teaching',%s)",
+                               (f"teacher_{teacher_id}", teacher_id))
 
                 conn.commit()
                 return {
@@ -147,21 +120,13 @@ def get_teachers():
                         td.full_name,
                         td.phone,
                         tpd.post
-                    FROM teacher_details td
+                    FROM teacher_details td JOIN staff_employees e ON e.teacher_id=td.teacher_id AND e.category='teaching'
                     LEFT JOIN teacher_personal_details tpd
                         ON td.teacher_id = tpd.teacher_id
                     ORDER BY td.teacher_id
                     """
                 )
-                teachers = cursor.fetchall()
-                directory_types = _get_staff_directory_types(cursor)
-                # Do not show staff created in the Non-Teaching Staff section
-                # in the teacher directory merely because both modules share
-                # the same database tables.
-                return [
-                    teacher for teacher in teachers
-                    if directory_types.get(str(teacher["teacher_id"])) != "non_teaching"
-                ]
+                return cursor.fetchall()
             except HTTPException:
                 raise
             except Exception:
@@ -208,7 +173,7 @@ def get_teacher_details(teacher_id: int = Query(...)):
                         tpd.qualification,
                         tpd.post,
                         tpd.cl
-                    FROM teacher_details td
+                    FROM teacher_details td JOIN staff_employees e ON e.teacher_id=td.teacher_id AND e.category='teaching'
                     LEFT JOIN teacher_address ta
                         ON td.teacher_id = ta.teacher_id
                     LEFT JOIN teacher_personal_details tpd
@@ -262,7 +227,7 @@ def get_teacher_academic(teacher_id: int):
                         tpd.qualification,
                         tpd.date_of_joining,
                         tpd.cl
-                    FROM teacher_details td
+                    FROM teacher_details td JOIN staff_employees e ON e.teacher_id=td.teacher_id AND e.category='teaching'
                     LEFT JOIN teacher_personal_details tpd
                         ON td.teacher_id = tpd.teacher_id
                     WHERE td.teacher_id = %s
@@ -353,6 +318,9 @@ def get_teacher_salary(teacher_id: int):
     """
     try:
         with db_cursor(dictionary=True) as (cursor, _):
+            cursor.execute("SELECT teacher_id FROM staff_employees WHERE category='teaching' AND teacher_id=%s",(teacher_id,))
+            if not cursor.fetchone():
+                raise HTTPException(404,"Teacher not found")
             return get_teacher_salary_view(cursor, teacher_id)
     except HTTPException:
         raise
@@ -368,7 +336,7 @@ def update_teacher(teacher_id: int, teacher: Teacher):
         with db_cursor(autocommit=False) as (cursor, conn):
             try:
                 cursor.execute(
-                    "SELECT teacher_id FROM teacher_details WHERE teacher_id = %s",
+                    "SELECT teacher_id FROM staff_employees WHERE category='teaching' AND teacher_id = %s",
                     (teacher_id,),
                 )
                 if not cursor.fetchone():
@@ -473,7 +441,7 @@ def delete_teacher(teacher_id: int):
         with db_cursor(autocommit=False) as (cursor, conn):
             try:
                 cursor.execute(
-                    "SELECT teacher_id FROM teacher_details WHERE teacher_id = %s",
+                    "SELECT teacher_id FROM staff_employees WHERE category='teaching' AND teacher_id = %s",
                     (teacher_id,),
                 )
                 if not cursor.fetchone():
