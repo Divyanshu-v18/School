@@ -38,6 +38,8 @@ ROLE_PERMISSIONS = {
         ("GET", "/calendar/events"),
         ("GET", "/assignments"),
         ("POST", "/assignments"),
+        ("POST", "/assignments/{assignment_id}/publish"),
+        ("POST", "/assignments/{assignment_id}/unpublish"),
     },
     "staff": {
     # Existing student, teacher and other permissions...
