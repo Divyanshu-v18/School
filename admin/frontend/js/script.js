@@ -49,6 +49,18 @@ window.updateUrgentBellBadge = function (urgentItems) {
 if (notificationBtn) {
     let urgentSummaryItems = [];
 
+    // Calendar page owns the canonical events request. It can provide the
+    // already-loaded events here so the shared notification UI stays in sync
+    // without issuing a second request.
+    window.updateUrgentNotifications = function (events) {
+        urgentSummaryItems = Array.isArray(events)
+            ? events.filter(
+                (event) => event.is_urgent || String(event.category || "").toLowerCase() === "urgent"
+            )
+            : [];
+        window.updateUrgentBellBadge(urgentSummaryItems);
+    };
+
     notificationBtn.addEventListener("click", () => {
         if (urgentSummaryItems.length > 0) {
             const lines = urgentSummaryItems
@@ -68,16 +80,16 @@ if (notificationBtn) {
         pathname === "/" ||
         pathname.endsWith("/html/");
 
-    if (!isLogin && typeof window.authenticatedFetch === "function") {
+    const isCalendarPage =
+        pathname.endsWith("calendar.html") || pathname.endsWith("/calendar");
+
+    if (!isLogin && !isCalendarPage && typeof window.authenticatedFetch === "function") {
         const apiBase = (window.API_BASE_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
         window.authenticatedFetch(`${apiBase}/calendar/events`)
             .then((res) => (res.ok ? res.json() : []))
             .then((events) => {
                 if (!Array.isArray(events)) return;
-                urgentSummaryItems = events.filter(
-                    (e) => e.is_urgent || String(e.category || "").toLowerCase() === "urgent"
-                );
-                window.updateUrgentBellBadge(urgentSummaryItems);
+                window.updateUrgentNotifications(events);
             })
             .catch(() => {});
     }
