@@ -211,6 +211,15 @@ def _load_components(cursor) -> dict:
     return result
 
 
+def _load_components_for_staff(cursor, staff_key: str) -> dict:
+    """Load only one employee's current salary components for individual operations."""
+    cursor.execute(
+        "SELECT head_id, amount FROM salary_staff_components WHERE staff_key = %s",
+        (staff_key,),
+    )
+    return {row["head_id"]: money(row["amount"]) for row in cursor.fetchall()}
+
+
 def _load_staff(cursor) -> list[dict]:
     """Everyone who can be paid, each in exactly one section."""
     staff = roster(cursor)
@@ -718,7 +727,7 @@ def update_salary_payment(data: SalaryPaymentIn, request: Request):
                 connection.commit()
                 return {"message": "Payment details updated."}
 
-            b = compute_breakdown(_load_heads(cursor), _load_components(cursor).get(data.staff_key, {}))
+            b = compute_breakdown(_load_heads(cursor), _load_components_for_staff(cursor, data.staff_key))
             if b["gross"] <= 0:
                 raise HTTPException(status_code=400,
                                     detail=f"No salary is set for {person['full_name']}. Set it in Salary Structure first.")

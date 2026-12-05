@@ -281,19 +281,29 @@ def _ledger(cur, sid, year):
 
 
 def _school(cur, year, class_key=None):
+    params = ()
+    class_clause = ""
+    if class_key:
+        normalized_class = _clean_class(class_key).upper()
+        class_clause = " WHERE UPPER(TRIM(REPLACE(p.`class`,'Class ','')))= %s"
+        params = (normalized_class,)
     cur.execute(
         """SELECT s.student_id,s.full_name,p.admission_no,p.section,p.`class` AS class_name
-        FROM student_details s LEFT JOIN student_personal_details p USING(student_id) ORDER BY s.student_id"""
+        FROM student_details s LEFT JOIN student_personal_details p USING(student_id)"""
+        + class_clause
+        + " ORDER BY s.student_id",
+        params,
     )
     students = cur.fetchall()
-    grouped = ledger.ledger_rows(cur, year)
-    waivers = _load_waivers(cur, year)
+    student_ids = [student["student_id"] for student in students]
+    if not student_ids:
+        return []
+    grouped = ledger.ledger_rows(cur, year, student_ids=student_ids)
+    waivers = _load_waivers(cur, year, student_ids)
     items_by_class = {}
     result = []
     for student in students:
         key = _clean_class(student["class_name"] or "").upper()
-        if class_key and key != _clean_class(class_key).upper():
-            continue
         if key not in items_by_class:
             items_by_class[key] = _class_fee_items(cur, year, key)
         sid = student["student_id"]
