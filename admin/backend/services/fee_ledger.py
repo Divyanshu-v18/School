@@ -18,11 +18,30 @@ def lock_student(cur, sid):
         raise HTTPException(404, "Student not found.")
 
 
-def ledger_rows(cur, year, sid=None):
-    """Read a single student's ledger or batch the entire school in three queries."""
-    payment_filter = " AND p.student_id=%s" if sid is not None else ""
-    owner_filter = " AND o.student_id=%s" if sid is not None else ""
-    owner = (sid,) if sid is not None else ()
+def ledger_rows(cur, year, sid=None, student_ids=None):
+    """Read one student, a selected student batch, or the entire school.
+
+    The batch form keeps the ledger engine and query shape intact while allowing
+    class-scoped callers to avoid loading unrelated students' financial rows.
+    """
+    if sid is not None and student_ids is not None:
+        raise ValueError("sid and student_ids are mutually exclusive")
+    if student_ids is not None:
+        student_ids = list(dict.fromkeys(student_ids))
+        if not student_ids:
+            return defaultdict(lambda: {"payments": [], "allocations": [], "obligations": []})
+        placeholders = ",".join(["%s"] * len(student_ids))
+        payment_filter = f" AND p.student_id IN ({placeholders})"
+        owner_filter = f" AND o.student_id IN ({placeholders})"
+        owner = tuple(student_ids)
+    elif sid is not None:
+        payment_filter = " AND p.student_id=%s"
+        owner_filter = " AND o.student_id=%s"
+        owner = (sid,)
+    else:
+        payment_filter = ""
+        owner_filter = ""
+        owner = ()
     cur.execute(
         """SELECT p.*,s.head_id FROM fee_payments p LEFT JOIN fee_receipt_sources s ON s.payment_id=p.payment_id
         WHERE (s.academic_year=%s OR (s.payment_id IS NULL AND
