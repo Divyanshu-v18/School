@@ -48,6 +48,26 @@
     background: #f0f3eb;
 }
 
+.dashboard-quick-actions button.add-btn {
+    cursor: pointer;
+    font-family: inherit;
+}
+
+.dashboard-quick-actions button[hidden] {
+    display: none;
+}
+
+.dashboard-quick-actions button.add-btn:disabled {
+    opacity: .6;
+    cursor: wait;
+}
+
+.dashboard-load-error {
+    margin: -8px 0 20px;
+    color: #b91c1c;
+    font-size: 14px;
+}
+
 /* ========================================
    STATS GRID
 ======================================== */

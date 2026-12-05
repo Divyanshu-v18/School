@@ -111,14 +111,33 @@ document.addEventListener("DOMContentLoaded", () => {
         element.replaceChildren(paragraph);
     }
 
+    const retryButton = document.getElementById("retryDashboardBtn");
+    const loadError = document.getElementById("dashboardLoadError");
+    let statsLoading = false, examsLoading = false;
+    let statsFailed = false, examsFailed = false;
+
+    function updateRetryState() {
+        const problems = [];
+        if (statsFailed) problems.push("Dashboard statistics could not be loaded.");
+        if (examsFailed) problems.push("Upcoming exams could not be loaded.");
+        loadError.textContent = problems.join(" ");
+        loadError.hidden = problems.length === 0;
+        retryButton.hidden = problems.length === 0 || !getAdminSession();
+        retryButton.disabled = statsLoading || examsLoading;
+        retryButton.textContent = retryButton.disabled ? "Loading…" : "Retry loading";
+    }
+
     /* ========================================
        LOAD DASHBOARD DATA
     ======================================== */
 
     async function loadDashboardStats() {
+        if (statsLoading) return;
+        statsLoading = true;
+        updateRetryState();
         try {
             const response = await authenticatedFetch(
-                `${getApiBase()}/admin/dashboard-stats`
+                `${getApiBase()}/admin/dashboard-stats`, { signal: AbortSignal.timeout(15000) }
             );
 
             if (!response.ok) {
@@ -245,11 +264,21 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             }
 
-            // Upcoming exams
-            await loadUpcomingExams();
-
+            statsFailed = false;
         } catch (error) {
             console.error("Error loading dashboard stats:", error);
+            statsFailed = true;
+            for (const id of ["statStudents", "statTeachers", "statClasses", "statFees", "attPresent", "attAbsent", "attLate"]) {
+                const element = document.getElementById(id);
+                if (element) element.textContent = "—";
+            }
+            const feeYear = document.getElementById("dashboardFeeYear");
+            if (feeYear) feeYear.textContent = "Unavailable";
+            setMessage(document.getElementById("noticesList"), "Notices are unavailable.");
+            setMessage(document.getElementById("eventsList"), "Calendar events are unavailable.");
+        } finally {
+            statsLoading = false;
+            updateRetryState();
         }
     }
 
@@ -260,11 +289,13 @@ document.addEventListener("DOMContentLoaded", () => {
     async function loadUpcomingExams() {
         const examsList = document.getElementById("upcomingExamsList");
 
-        if (!examsList) return;
+        if (!examsList || examsLoading) return;
+        examsLoading = true;
+        updateRetryState();
 
         try {
             const response = await authenticatedFetch(
-                `${getApiBase()}/exams`
+                `${getApiBase()}/exams`, { signal: AbortSignal.timeout(15000) }
             );
 
             if (!response.ok) {
@@ -277,6 +308,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             if (!Array.isArray(exams) || exams.length === 0) {
                 setMessage(examsList, "No scheduled exams found.");
+                examsFailed = false;
                 return;
             }
 
@@ -289,13 +321,18 @@ document.addEventListener("DOMContentLoaded", () => {
                     <span class="item-badge badge-exam">${escapeHtml(exam.start_date || exam.exam_date || "TBD")}</span>
                 </div>
             `).join("");
+            examsFailed = false;
 
         } catch (error) {
             console.error("Error loading upcoming exams:", error);
+            examsFailed = true;
 
             if (getAdminSession()) {
                 setMessage(examsList, "Could not load exams list.");
             }
+        } finally {
+            examsLoading = false;
+            updateRetryState();
         }
     }
 
@@ -303,6 +340,12 @@ document.addEventListener("DOMContentLoaded", () => {
        INITIAL DASHBOARD LOAD
     ======================================== */
 
+    retryButton.addEventListener("click", () => {
+        if (statsLoading || examsLoading) return;
+        if (statsFailed) loadDashboardStats();
+        if (examsFailed) loadUpcomingExams();
+    });
     loadDashboardStats();
+    loadUpcomingExams();
 
 });

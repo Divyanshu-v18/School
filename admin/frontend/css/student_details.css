@@ -464,6 +464,21 @@
     border-color: #f3c4c4;
 }
 
+.fees-message button {
+    margin-left: 10px;
+    padding: 4px 10px;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+
+.fees-message button:disabled {
+    opacity: .6;
+    cursor: wait;
+}
+
 .fees-section-title {
     margin: 24px 0 12px;
     color: var(--text-dark);

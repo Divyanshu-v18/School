@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>C15 isolated salary browser check</title>
+<body>
+  <output id="c15Result">RUNNING</output>
+  <script>
+    const ids = `academicYear addTypeBtn backToMonths bulkDate bulkDialog bulkForm bulkMode bulkRemarks bulkSection bulkSummary monthBody monthSection monthSummary monthTitle monthView monthsBody monthsView ovMonthly ovPaid ovPending ovStaff ovStaffSplit pageError paidChart payAllBtn payDate payDialog payDialogTitle payForm payMode payRef payRemarks paySubmit paySummary prPaid prPayable prPending saveStructureBtn setupWarning staffBody staffCount staffDialog staffDialogBody staffDialogTitle staffSearch staffSection statusDonut statusLegend statusTotal structureBody structureDirty structureHead structureSearch structureSection typeDescription typeDialog typeDialogTitle typeForm typeId typeKind typeName typesBody typesError tabOverview panelOverview tabStaff panelStaff tabPayments panelPayments tabStructure panelStructure tabTypes panelTypes`.split(' ');
+    for (const id of ids) {
+      const tag = id.endsWith('Dialog') ? 'dialog' : id.endsWith('Form') ? 'form' :
+        id.endsWith('Body') ? 'tbody' : ['academicYear', 'monthSection', 'bulkSection', 'bulkMode', 'payMode', 'staffSection', 'structureSection', 'typeKind'].includes(id) ? 'select' :
+        id.startsWith('tab') || id.endsWith('Btn') || id === 'paySubmit' ? 'button' : 'div';
+      const element = document.createElement(tag);
+      element.id = id;
+      if (tag === 'tbody') { const table = document.createElement('table'); table.append(element); document.body.append(table); }
+      else document.body.append(element);
+    }
+    document.getElementById('payForm').append(document.getElementById('paySubmit'));
+    const bulkSubmit = document.createElement('button'); bulkSubmit.type = 'submit'; bulkSubmit.textContent = 'Mark all as paid';
+    document.getElementById('bulkForm').append(bulkSubmit);
+    sessionStorage.setItem('abc_school_session', JSON.stringify({ authenticated: true, user: { role: 'admin' } }));
+    const pending = {};
+    pending.promise = new Promise(resolve => { pending.resolve = resolve; });
+    let writes = 0;
+    const row = { staff_id: 1, staff_key: 'teacher_1', full_name: 'Synthetic Teacher', post: 'Teacher', section: 'teaching',
+      has_salary: true, gross: 500, deductions: 0, net: 500, status: 'Pending' };
+    const response = data => ({ ok: true, status: 200, json: async () => data });
+    window.authenticatedFetch = async (url, options = {}) => {
+      if (url.startsWith('/salary/overview')) return response({ summary: {}, monthly_paid: [], payment_statuses: {} });
+      if (url.startsWith('/salary/payment-records')) return response({ summary: {}, months: [
+        { period: '2026-12', label: 'Dec 2026', status: 'Pending', paid_count: 0, pending_count: 1,
+          paid_amount: 0, pending_amount: 500, total_payable: 500 }] });
+      if (url.startsWith('/salary/payroll') && options.method === 'PUT') { writes++; return pending.promise; }
+      if (url.startsWith('/salary/payroll')) return response({ period: '2026-12', label: 'Dec 2026', future: false,
+        summary: { pending_count: 1, paid_count: 0, paid: 0, pending: 500, no_salary_count: 0 }, rows: [row] });
+      return response({});
+    };
+  </script>
+  <script src="../admin/frontend/js/salary.js"></script>
+  <script>
+    setTimeout(() => {
+      document.getElementById('tabPayments').click();
+      setTimeout(() => {
+        document.querySelector('#monthsBody button').click();
+        setTimeout(() => {
+          document.querySelector('#monthBody button').click();
+          const form = document.getElementById('payForm');
+          form.dispatchEvent(new Event('submit', { cancelable: true }));
+          form.dispatchEvent(new Event('submit', { cancelable: true }));
+          const pendingCheck = writes === 1 && document.getElementById('paySubmit').disabled &&
+            document.getElementById('paySubmit').textContent === 'Processing…';
+          pending.resolve(response({}));
+          setTimeout(() => {
+            const restored = !document.getElementById('paySubmit').disabled && !document.getElementById('payDialog').open;
+            document.getElementById('c15Result').textContent = pendingCheck && restored ? 'PASS' :
+              `FAIL pending=${pendingCheck} restored=${restored} writes=${writes}`;
+          }, 50);
+        }, 50);
+      }, 50);
+    }, 50);
+  </script>
+</body>
+</html>

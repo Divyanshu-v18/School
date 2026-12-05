@@ -63,6 +63,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const repTableBody = document.getElementById("repTableBody");
 
     let currentResultSheet = null;
+    let scheduleSaving = false;
+    let resultSaving = false;
 
     function isPositiveId(value) {
         const id = Number(value);
@@ -321,6 +323,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (scheduleForm) {
         scheduleForm.addEventListener("submit", async event => {
             event.preventDefault();
+            if (scheduleSaving) return;
             const defaultMax = Number(document.getElementById("examDefaultMaxMarks").value);
             const selectedClassIds = Array.from(
                 examClassList.querySelectorAll('input[type="checkbox"]:checked')
@@ -341,6 +344,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 return;
             }
 
+            scheduleSaving = true;
+            const label = examSubmitBtn?.textContent;
+            if (examSubmitBtn) { examSubmitBtn.disabled = true; examSubmitBtn.textContent = "Saving…"; }
             try {
                 const url = editingExam
                     ? `${window.API_BASE_URL}/exams/${editingExam.id}`
@@ -363,6 +369,9 @@ document.addEventListener("DOMContentLoaded", () => {
             } catch (err) {
                 console.error("Error saving exam:", err);
                 alert("Error: " + err.message);
+            } finally {
+                scheduleSaving = false;
+                if (examSubmitBtn) { examSubmitBtn.disabled = false; examSubmitBtn.textContent = label; }
             }
         });
     }
@@ -799,7 +808,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (saveResultBatchBtn) {
         saveResultBatchBtn.addEventListener("click", async () => {
-            if (!currentResultSheet || !resultsTableBody) return;
+            if (resultSaving || !currentResultSheet || !resultsTableBody) return;
             const maxMarks = Number(currentResultSheet.max_marks);
             const inputs = Array.from(resultsTableBody.querySelectorAll("input.result-marks-input"));
 
@@ -823,6 +832,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 return;
             }
 
+            resultSaving = true;
+            const label = saveResultBatchBtn.textContent;
+            saveResultBatchBtn.disabled = true;
+            saveResultBatchBtn.textContent = "Saving…";
+            let saved = false;
             try {
                 const res = await authenticatedFetch(
                     `${window.API_BASE_URL}/exams/${currentResultSheet.exam_id}/results/batch`,
@@ -840,12 +854,17 @@ document.addEventListener("DOMContentLoaded", () => {
                     throw new Error(errData?.detail || "Failed to save marks");
                 }
                 const data = await res.json();
+                saved = true;
                 if (resultEntryFeedback) {
                     resultEntryFeedback.textContent = `Saved ${data.saved_count} mark(s) (Max Marks: ${data.max_marks}).`;
                 }
                 await loadResultSheet();
             } catch (err) {
                 alert("Error saving marks: " + err.message);
+            } finally {
+                resultSaving = false;
+                if (!saved) saveResultBatchBtn.disabled = false;
+                saveResultBatchBtn.textContent = label;
             }
         });
     }

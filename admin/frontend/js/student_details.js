@@ -8,6 +8,21 @@
 document.addEventListener("DOMContentLoaded", () => {
     "use strict";
 
+    function showRetryMessage(messageEl, contentEl, hasData, text, retry) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "Retry";
+        button.addEventListener("click", async () => {
+            button.disabled = true;
+            await retry();
+            if (button.isConnected) button.disabled = false;
+        });
+        messageEl.replaceChildren(document.createTextNode(text + " "), button);
+        messageEl.classList.add("is-error");
+        messageEl.hidden = false;
+        contentEl.hidden = !hasData;
+    }
+
     const params = new URLSearchParams(window.location.search);
     const currentStudentId = params.get("student_id");
     const rawReturnUrl = params.get("return_url");
@@ -460,6 +475,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const note = document.getElementById("attendanceYearNote");
         if (note) note.textContent = `Attendance history for Academic Year ${attendanceYear}`;
         attendanceMessageEl.hidden = true;
+        attendanceMessageEl.classList.remove("is-error");
         attendanceContentEl.hidden = false;
     }
 
@@ -482,8 +498,8 @@ document.addEventListener("DOMContentLoaded", () => {
             attendanceLoaded = true;
         } catch (error) {
             console.error("Error loading attendance:", error);
-            // keep showing the last good data if a background update fails
-            if (!attendanceLoaded) showAttendanceMessage("Could not load attendance. Please check your connection and try again.", true);
+            showRetryMessage(attendanceMessageEl, attendanceContentEl, attendanceLoaded,
+                attendanceLoaded ? "Attendance may be out of date. The refresh failed." : "Could not load attendance. Please check your connection.", loadAttendance);
         } finally {
             attendanceLoading = false;
             if (attendanceReloadQueued) { attendanceReloadQueued = false; loadAttendance(); }
@@ -626,6 +642,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 (data.fine_policy && data.fine_policy.exempt_all ? " · Exempt from late fines" : "");
         }
         feesMessageEl.hidden = !data.review_required;
+        feesMessageEl.classList.remove("is-error");
         if (data.review_required) feesMessageEl.textContent = "Historical receipts await review. Settlement totals are provisional.";
         feesContentEl.hidden = false;
     }
@@ -648,8 +665,8 @@ document.addEventListener("DOMContentLoaded", () => {
             feesLoaded = true;
         } catch (error) {
             console.error("Error loading fee details:", error);
-            // keep showing the last good data if a background update fails
-            if (!feesLoaded) showFeesMessage("Could not load fee details. Please check your connection and try again.", true);
+            showRetryMessage(feesMessageEl, feesContentEl, feesLoaded,
+                feesLoaded ? "Fee details may be out of date. The refresh failed." : "Could not load fee details. Please check your connection.", loadFees);
         } finally {
             feesLoading = false;
             if (feesReloadQueued) { feesReloadQueued = false; loadFees(); }

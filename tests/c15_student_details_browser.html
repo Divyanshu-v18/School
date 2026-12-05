@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>C15 isolated student details browser check</title>
+<body>
+  <output id="c15Result">RUNNING</output>
+  <script>
+    const ids = `attendanceBody attendanceContent attendanceMessage attendanceMonthFilter attendanceMonthlyBody attendanceSummary attendanceYearNote backToStudents deleteStudentBtn editStudentBtn feesContent feesMessage feesMonthlyBody feesOtherBody feesReceiptsBody feesSummary feesYearNote manageAttendanceBtn manageFeesBtn marksBody marksHead marksSummary panel-attendance panel-fees printStudentBtn`.split(' ');
+    for (const id of ids) {
+      const tag = id.endsWith('Body') ? 'tbody' : id === 'attendanceMonthFilter' ? 'select' :
+        id.endsWith('Btn') ? 'button' : 'div';
+      const element = document.createElement(tag); element.id = id;
+      if (tag === 'tbody') { const table = document.createElement('table'); table.append(element); document.body.append(table); }
+      else document.body.append(element);
+    }
+    let feeRequests = 0;
+    const response = data => ({ ok: true, status: 200, json: async () => data });
+    window.API_BASE_URL = 'http://localhost:8000';
+    window.authenticatedFetch = async url => {
+      if (url.includes('/students/details')) return response({ student_id: 1, full_name: 'Synthetic Student', class: 'A', section: 'A' });
+      if (url.includes('/fees/student-payments')) {
+        feeRequests++;
+        if (feeRequests === 2) throw new Error('isolated network failure');
+        return response({ academic_year: '2026-2027', summary: { total_fee: 100, paid_amount: 0, advance_balance: 0,
+          pending_amount: 100, outstanding: 100 }, schedule: [], other_fees: [], payments: [] });
+      }
+      return response([]);
+    };
+  </script>
+  <script src="../admin/frontend/js/student_details.js"></script>
+  <script>
+    setTimeout(() => {
+      const initial = feeRequests === 1 && !document.getElementById('feesContent').hidden;
+      window.dispatchEvent(new Event('focus'));
+      setTimeout(() => {
+        const message = document.getElementById('feesMessage');
+        const stale = feeRequests === 2 && !document.getElementById('feesContent').hidden &&
+          message.textContent.includes('out of date') && !message.hidden;
+        message.querySelector('button')?.click();
+        setTimeout(() => {
+          const recovered = feeRequests === 3 && message.hidden &&
+            !message.classList.contains('is-error');
+          document.getElementById('c15Result').textContent = initial && stale && recovered ? 'PASS' :
+            `FAIL initial=${initial} stale=${stale} recovered=${recovered}`;
+        }, 50);
+      }, 220);
+    }, 50);
+  </script>
+</body>
+</html>
