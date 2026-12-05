@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>C15 isolated dashboard browser check</title>
+<body>
+  <button id="retryDashboardBtn" hidden>Retry loading</button>
+  <p id="dashboardLoadError" hidden></p>
+  <div id="statStudents">--</div><div id="statTeachers">--</div><div id="statClasses">--</div>
+  <div id="statFees">--</div><div id="dashboardFeeYear"></div>
+  <div id="attPresent">--</div><div id="attAbsent">--</div><div id="attLate">--</div>
+  <div id="noticesList">Loading notices...</div><div id="eventsList">Loading events...</div>
+  <div id="upcomingExamsList">Loading exams...</div>
+  <output id="c15Result">RUNNING</output>
+  <script>
+    sessionStorage.setItem('abc_school_session', JSON.stringify({ authenticated: true, user: { role: 'admin' } }));
+    let statisticsRequests = 0, examRequests = 0;
+    window.authenticatedFetch = async url => {
+      if (url.includes('dashboard-stats')) {
+        statisticsRequests += 1;
+        if (statisticsRequests === 1) throw new Error('isolated network failure');
+        return { ok: true, status: 200, json: async () => ({ total_students: 5, total_teachers: 2,
+          total_classes: 1, total_fees_collected: 0, attendance_today: { Present: 1, Absent: 0, Late: 0 },
+          recent_notices: [], upcoming_events: [] }) };
+      }
+      examRequests += 1;
+      return { ok: true, status: 200, json: async () => [] };
+    };
+  </script>
+  <script src="../admin/frontend/js/dashboard.js"></script>
+  <script>
+    setTimeout(async () => {
+      const retry = document.getElementById('retryDashboardBtn');
+      const before = statisticsRequests === 1 && examRequests === 1 && !retry.hidden &&
+        document.getElementById('noticesList').textContent.includes('unavailable') &&
+        document.getElementById('upcomingExamsList').textContent.includes('No scheduled exams');
+      retry.click();
+      setTimeout(() => {
+        const after = statisticsRequests === 2 && examRequests === 1 && retry.hidden &&
+          document.getElementById('statStudents').textContent === '5';
+        document.getElementById('c15Result').textContent = before && after ? 'PASS' :
+          `FAIL before=${before} after=${after} stats=${statisticsRequests} exams=${examRequests}`;
+      }, 50);
+    }, 50);
+  </script>
+</body>
+</html>

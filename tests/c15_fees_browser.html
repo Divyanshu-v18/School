@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>C15 isolated fees browser check</title>
+<body>
+  <select id="overviewAcademicYear"></select><p id="overviewError" hidden></p><p id="paymentRecordsError" hidden></p>
+  <button id="tabOverview"></button><button id="tabStudents"></button><button id="tabPayments"></button>
+  <button id="tabStructure"></button><button id="tabHeads"></button><button id="tabAdvances"></button>
+  <section id="panelOverview"></section><section id="panelStudents" hidden></section><section id="panelPayments" hidden></section>
+  <section id="panelStructure" hidden></section><section id="panelHeads" hidden></section><section id="panelAdvances" hidden></section>
+  <div id="totalCollected"></div><div id="outstandingAmount"></div><div id="totalTransactions"></div>
+  <div id="billedAmount"></div><div id="overviewAdvance"></div><div id="collectionChart"></div>
+  <div id="statusDonut"></div><div id="statusTotal"></div><div id="statusLegend"></div>
+  <div id="paymentRevenue"></div><div id="paymentCollected"></div><div id="paymentTransactions"></div>
+  <table><tbody id="paymentRecordsBody"></tbody></table>
+  <button id="addFeeHeadBtn"></button><button id="closeFeeHeadDialog"></button><button id="cancelFeeHeadDialog"></button>
+  <button id="saveStructureBtn"></button><form id="feeHeadForm"><button type="submit">Save</button></form>
+  <dialog id="feeHeadDialog"></dialog>
+  <output id="c15Result">RUNNING</output>
+  <script>
+    let failOverview = false;
+    window.getClassSettings = async () => [];
+    window.loadAdvances = () => {};
+    window.loadFeeStudents = () => {};
+    window.authenticatedFetch = async url => {
+      if (url.includes('/fees/overview')) {
+        if (failOverview) throw new Error('isolated network failure');
+        return { ok: true, status: 200, json: async () => ({ summary: { collected: 0, outstanding: 0,
+          transactions: 0, billed: 0, advance_balance: 0 }, monthly_collections: [], payment_statuses: {} }) };
+      }
+      if (url.includes('/fees/payment-records')) throw new Error('isolated network failure');
+      return { ok: true, status: 200, json: async () => [] };
+    };
+  </script>
+  <script src="../admin/frontend/js/fees.js"></script>
+  <script>
+    setTimeout(() => {
+      const genuineZero = document.getElementById('totalCollected').textContent === '₹0';
+      failOverview = true;
+      document.getElementById('overviewAcademicYear').dispatchEvent(new Event('change'));
+      document.getElementById('tabPayments').click();
+      setTimeout(() => {
+        const unavailable = document.getElementById('totalCollected').textContent === '—' &&
+          document.getElementById('paymentCollected').textContent === '—' &&
+          document.getElementById('paymentRecordsBody').textContent.includes('unavailable');
+        document.getElementById('c15Result').textContent = genuineZero && unavailable ? 'PASS' :
+          `FAIL zero=${genuineZero} unavailable=${unavailable}`;
+      }, 50);
+    }, 50);
+  </script>
+</body>
+</html>

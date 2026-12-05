@@ -54,10 +54,12 @@
             <p>Welcome to ABC Public School administration panel.</p>
           </div>
           <div class="dashboard-quick-actions">
+            <button type="button" class="add-btn secondary" id="retryDashboardBtn" hidden>Retry loading</button>
             <a href="add_student.html" class="add-btn">+ Add Student</a>
             <a href="add_teacher.html" class="add-btn secondary">+ Add Teacher</a>
           </div>
         </div>
+        <p id="dashboardLoadError" class="dashboard-load-error" role="alert" hidden></p>
 
         <!-- STATS CARDS -->
         <div class="stats-grid">

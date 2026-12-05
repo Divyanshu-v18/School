@@ -57,11 +57,18 @@
         const response = await window.authenticatedFetch(url, options);
         let data = null;
         try { data = await response.json(); } catch { /* empty body */ }
-        if (!response.ok) throw new Error(errorText(data));
+        if (!response.ok) {
+            const error = new Error(errorText(data));
+            error.status = response.status;
+            throw error;
+        }
         return data;
     }
     const send = (url, method, body) =>
         api(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const sendPayment = (url, method, body) =>
+        api(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+            signal: AbortSignal.timeout(60000) });
 
     function showError(message) {
         const box = $("pageError");
@@ -137,10 +144,20 @@
         }
     }
 
+    function showOverviewUnavailable() {
+        for (const id of ["ovPaid", "ovPending", "ovMonthly", "ovStaff"]) $(id).textContent = "—";
+        $("ovStaffSplit").textContent = "Unavailable";
+        $("paidChart").replaceChildren();
+        $("statusDonut").style.background = "#e8ebe5";
+        $("statusTotal").textContent = "—";
+        $("statusLegend").replaceChildren();
+        $("setupWarning").hidden = true;
+    }
+
     async function loadOverview() {
         showError("");
         try { renderOverview(await api(`/salary/overview?${yearParam()}`)); }
-        catch (error) { fail(error, "Unable to load the salary overview."); renderOverview({}); }
+        catch (error) { fail(error, "Unable to load the salary overview."); showOverviewUnavailable(); }
     }
 
     /* ======================================================================
@@ -413,6 +430,13 @@
     }
 
     let payContext = null;   // what the open pay dialog is paying: { staffKey, period, onDone }
+    let paySubmitting = false;
+    let bulkSubmitting = false;
+
+    function paymentErrorMessage(error) {
+        if (error.status && error.status < 500) return error.message;
+        return "Payment outcome is uncertain. Check the payment record before submitting again. " + error.message;
+    }
 
     function openPay(row, period, label, editing, options = {}) {
         const form = $("payForm");
@@ -434,15 +458,30 @@
 
     $("payForm").addEventListener("submit", async event => {
         event.preventDefault();
+        if (paySubmitting) return;
+        paySubmitting = true;
+        const submit = $("paySubmit");
+        const label = submit.textContent;
+        submit.disabled = true;
+        submit.textContent = "Processing…";
+        let confirmed = false;
         try {
-            await send("/salary/payroll", "PUT", {
+            await sendPayment("/salary/payroll", "PUT", {
                 staff_key: payContext.staffKey, period: payContext.period, status: "Paid",
                 payment_date: $("payDate").value, payment_mode: $("payMode").value,
                 reference_no: $("payRef").value.trim() || null, remarks: $("payRemarks").value.trim() || null
             });
+            confirmed = true;
             $("payDialog").close();
             if (payContext.onDone) await payContext.onDone();
-        } catch (error) { alert(error.message); }
+        } catch (error) {
+            alert(confirmed ? "Payment was saved, but the display could not refresh. Check the payment record." : paymentErrorMessage(error));
+        }
+        finally {
+            paySubmitting = false;
+            submit.disabled = false;
+            submit.textContent = label;
+        }
     });
 
     async function markPending(row) {
@@ -474,15 +513,30 @@
     $("bulkSection").addEventListener("change", updateBulkSummary);
     $("bulkForm").addEventListener("submit", async event => {
         event.preventDefault();
+        if (bulkSubmitting) return;
+        bulkSubmitting = true;
+        const submit = $("bulkForm").querySelector('[type="submit"]');
+        const label = submit.textContent;
+        submit.disabled = true;
+        submit.textContent = "Processing…";
+        let confirmed = false;
         try {
-            const result = await send("/salary/disburse", "POST", {
+            const result = await sendPayment("/salary/disburse", "POST", {
                 period: month.period, payment_date: $("bulkDate").value, payment_mode: $("bulkMode").value,
                 section: $("bulkSection").value || null, remarks: $("bulkRemarks").value.trim() || null
             });
+            confirmed = true;
             $("bulkDialog").close();
             await refreshMonth();
             alert(`${result.message} Total ${money(result.total)}.` + (result.skipped ? ` ${result.skipped} skipped (no salary to pay).` : ""));
-        } catch (error) { alert(error.message); }
+        } catch (error) {
+            alert(confirmed ? "Payments were recorded, but the display could not refresh. Check payment records." : paymentErrorMessage(error));
+        }
+        finally {
+            bulkSubmitting = false;
+            submit.disabled = false;
+            submit.textContent = label;
+        }
     });
 
     /* ======================================================================

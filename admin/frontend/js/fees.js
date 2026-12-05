@@ -82,6 +82,15 @@
         renderStatuses(data.payment_statuses || {});
     }
 
+    function showOverviewUnavailable() {
+        for (const id of ["totalCollected", "outstandingAmount", "totalTransactions", "overviewAdvance"]) document.getElementById(id).textContent = "—";
+        document.getElementById("billedAmount").textContent = "Unavailable";
+        document.getElementById("collectionChart").replaceChildren();
+        document.getElementById("statusDonut").style.background = "#e8ebe5";
+        document.getElementById("statusTotal").textContent = "—";
+        document.getElementById("statusLegend").replaceChildren();
+    }
+
     async function loadOverview() {
         errorBox.hidden = true;
         try {
@@ -93,7 +102,7 @@
             console.error("Unable to load fee overview:", error);
             errorBox.textContent = "Unable to load fee information. Please try again.";
             errorBox.hidden = false;
-            render({ summary: {}, monthly_collections: [], payment_statuses: {} });
+            showOverviewUnavailable();
         }
     }
 
@@ -120,6 +129,16 @@
         });
     }
 
+    function showPaymentRecordsUnavailable() {
+        for (const id of ["paymentRevenue", "paymentCollected", "paymentTransactions"]) document.getElementById(id).textContent = "—";
+        const row = document.createElement("tr");
+        const cell = document.createElement("td");
+        cell.colSpan = 11;
+        cell.textContent = "Payment records are unavailable. Please try again.";
+        row.appendChild(cell);
+        document.getElementById("paymentRecordsBody").replaceChildren(row);
+    }
+
     async function loadPaymentRecords() {
         const recordsError = document.getElementById("paymentRecordsError");
         recordsError.hidden = true;
@@ -132,7 +151,7 @@
             console.error("Unable to load payment records:", error);
             recordsError.textContent = `Unable to load payment records: ${error.message}`;
             recordsError.hidden = false;
-            renderPaymentRecords({ summary: {}, classes: CLASSES.map(([class_key, class_name]) => ({ class_key, class_name, total_students: 0, total_fee: 0, received_amount: 0, remaining_amount: 0 })) });
+            showPaymentRecordsUnavailable();
         }
     }
 
@@ -251,23 +270,39 @@
     document.getElementById("addFeeHeadBtn").addEventListener("click", () => openFeeHeadDialog());
     document.getElementById("closeFeeHeadDialog").addEventListener("click", () => feeHeadDialog.close());
     document.getElementById("cancelFeeHeadDialog").addEventListener("click", () => feeHeadDialog.close());
+    let savingFeeHead = false;
+    let savingStructure = false;
     document.getElementById("feeHeadForm").addEventListener("submit", async event => {
         event.preventDefault();
+        if (savingFeeHead) return;
         const editId = document.getElementById("editingFeeHeadId").value;
         const dueDay = document.getElementById("feeHeadDueDay").value;
         const payload = { name: document.getElementById("feeHeadName").value.trim(), frequency: document.getElementById("feeHeadFrequency").value, due_day: dueDay ? Number(dueDay) : null, description: document.getElementById("feeHeadDescription").value.trim() || null };
+        const submit = document.getElementById("feeHeadForm").querySelector('[type="submit"]');
+        const label = submit.textContent;
+        savingFeeHead = true;
+        submit.disabled = true;
+        submit.textContent = "Saving…";
         try {
             await feeRequest(editId ? `/fees/heads/${encodeURIComponent(editId)}?academic_year=${encodeURIComponent(yearSelect.value)}` : `/fees/heads?academic_year=${encodeURIComponent(yearSelect.value)}`, { method: editId ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
             feeHeadDialog.close(); await showHeads();
         } catch (error) { alert(error.message); }
+        finally { savingFeeHead = false; submit.disabled = false; submit.textContent = label; }
     });
     document.getElementById("saveStructureBtn").addEventListener("click", async () => {
+        if (savingStructure) return;
         const items = [];
         document.querySelectorAll("#structureTableBody tr[data-class-name]").forEach(row => {
             feeHeads.filter(h => h.system_code !== "ADVANCE_PAYMENT").forEach(feeHead => { const field = row.querySelector(`input[data-head-id="${feeHead.head_id}"]`); items.push({ class_name: row.dataset.className, head_id: feeHead.head_id, amount: field.value === "" ? null : Number(field.value) }); });
         });
         if (!items.length) return;
+        const submit = document.getElementById("saveStructureBtn");
+        const label = submit.textContent;
+        savingStructure = true;
+        submit.disabled = true;
+        submit.textContent = "Saving…";
         try { await feeRequest("/fees/structures/bulk", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ academic_year: yearSelect.value, items }) }); await showStructure(); alert("Fee structure saved."); } catch (error) { alert(error.message); }
+        finally { savingStructure = false; submit.disabled = false; submit.textContent = label; }
     });
         const initialTab = new URLSearchParams(window.location.search).get("tab");
     loadClasses().then(() => {
