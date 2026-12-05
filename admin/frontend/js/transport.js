@@ -400,7 +400,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 const isEnrolled = enrolledSet.has(Number(s.student_id));
                 return `
                     <option value="${escapeHtml(s.student_id)}" data-phone="${escapeHtml(s.father_phone || s.mother_phone || '')}">
-                        #${s.student_id} - ${escapeHtml(s.full_name)} (Class ${escapeHtml(s.class || '-')}${s.section ? ' ' + s.section : ''}) ${isEnrolled ? '[Already Enrolled]' : ''}
+                        #${escapeHtml(s.student_id)} - ${escapeHtml(s.full_name)} (Class ${escapeHtml(s.class || '-')}${s.section ? ` ${escapeHtml(s.section)}` : ''}) ${isEnrolled ? '[Already Enrolled]' : ''}
                     </option>
                 `;
             }).join("");
