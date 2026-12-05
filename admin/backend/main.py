@@ -39,6 +39,7 @@ from routers.transport import router as transport_router
 from routers.salary import router as salary_router
 from routers.non_teaching_staff import router as non_teaching_staff_router
 from routers.class_settings import router as class_settings_router
+from routers.assignments import router as assignments_router
 
 from routers.auth import router as auth_router
 from routers.auth import (
@@ -326,6 +327,7 @@ admin_routers = [
     transport_router,
     salary_router,
     non_teaching_staff_router,
+    assignments_router,
 ]
 
 
