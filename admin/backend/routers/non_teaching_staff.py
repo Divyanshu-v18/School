@@ -71,7 +71,8 @@ def _get_setting(cursor, key: str, default=None):
         return default
     try:
         return json.loads(row["setting_value"])
-    except Exception:
+    except (json.JSONDecodeError, UnicodeDecodeError, TypeError) as exc:
+        logger.warning("Invalid JSON setting for %s: %s", key, type(exc).__name__)
         return default
 
 
@@ -146,39 +147,36 @@ def list_non_teaching_staff():
                 })
 
             # 2. Transport drivers from transport_drivers
-            try:
-                cursor.execute(
-                    """
-                    SELECT e.staff_id,d.driver_id, d.full_name, d.phone, d.license_number, d.status,
-                           v.vehicle_number, v.route_name
-                    FROM transport_drivers d JOIN staff_employees e ON e.driver_id=d.driver_id
-                    LEFT JOIN transport_vehicles v ON d.vehicle_id = v.vehicle_id
-                    ORDER BY d.driver_id
-                    """
-                )
-                drivers = cursor.fetchall()
-                for d in drivers:
-                    d_id = d["driver_id"]
-                    staff_list.append({
-                        "staff_key": f"driver_{d_id}",
-                        "raw_id": d_id,
-                        "staff_id": d["staff_id"],
-                        "full_name": d["full_name"],
-                        "phone": d.get("phone") or "-",
-                        "email": f"driver{d_id}@abcpublic.edu",
-                        "gender": "Male",
-                        "post": "School Bus Driver",
-                        "department": "Transport",
-                        "qualification": "Commercial Driver License (DL)",
-                        "date_of_joining": "2021-04-10",
-                        "cl_balance": 10,
-                        "license_number": d.get("license_number"),
-                        "vehicle_number": d.get("vehicle_number"),
-                        "status": d.get("status") or "Active",
-                        "source": "driver"
-                    })
-            except Exception as exc:
-                logger.warning("Error fetching drivers: %s", exc)
+            cursor.execute(
+                """
+                SELECT e.staff_id,d.driver_id, d.full_name, d.phone, d.license_number, d.status,
+                       v.vehicle_number, v.route_name
+                FROM transport_drivers d JOIN staff_employees e ON e.driver_id=d.driver_id
+                LEFT JOIN transport_vehicles v ON d.vehicle_id = v.vehicle_id
+                ORDER BY d.driver_id
+                """
+            )
+            drivers = cursor.fetchall()
+            for d in drivers:
+                d_id = d["driver_id"]
+                staff_list.append({
+                    "staff_key": f"driver_{d_id}",
+                    "raw_id": d_id,
+                    "staff_id": d["staff_id"],
+                    "full_name": d["full_name"],
+                    "phone": d.get("phone") or "-",
+                    "email": f"driver{d_id}@abcpublic.edu",
+                    "gender": "Male",
+                    "post": "School Bus Driver",
+                    "department": "Transport",
+                    "qualification": "Commercial Driver License (DL)",
+                    "date_of_joining": "2021-04-10",
+                    "cl_balance": 10,
+                    "license_number": d.get("license_number"),
+                    "vehicle_number": d.get("vehicle_number"),
+                    "status": d.get("status") or "Active",
+                    "source": "driver"
+                })
 
             cursor.execute("SELECT * FROM staff_employees WHERE category='non_teaching' AND teacher_id IS NULL AND driver_id IS NULL")
             for row in cursor.fetchall():
