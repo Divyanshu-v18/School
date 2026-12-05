@@ -285,20 +285,14 @@ def test_database():
                 "message": "MySQL connection successful"
             }
 
-        return {
-            "message": "MySQL connection failed"
-        }
+        logger.error("Database connectivity test failed: connection reports disconnected")
+        raise HTTPException(status_code=503, detail="MySQL connection failed")
 
-    except Exception as exc:
-
-        logger.error(
-            "Database connectivity test failed: %s",
-            exc,
-        )
-
-        return {
-            "message": "MySQL connection failed"
-        }
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Database connectivity test failed")
+        raise HTTPException(status_code=503, detail="MySQL connection failed")
 
     finally:
 
@@ -306,7 +300,7 @@ def test_database():
             try:
                 connection.close()
             except Exception:
-                pass
+                logger.exception("Database connectivity test cleanup failed")
 
 
 # Mount all modular feature routers.
