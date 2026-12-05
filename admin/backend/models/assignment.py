@@ -1,7 +1,7 @@
 """Pydantic validation models for Assignment creation and responses."""
 
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import Field, field_validator
 
@@ -42,3 +42,15 @@ class AssignmentCreate(SafeFormModel):
             cleaned = value.strip()
             return cleaned or None
         return value
+
+
+class AssignmentTransitionRequest(SafeFormModel):
+    """Optional idempotency payload for publish/unpublish transitions."""
+
+    request_key: Optional[str] = Field(
+        default=None,
+        min_length=8,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9_-]+$",
+    )
+    expected_status: Optional[Literal["Draft", "Published"]] = None

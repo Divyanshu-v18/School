@@ -8,6 +8,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const form = document.getElementById("addAssignmentForm");
     const grid = document.getElementById("assignmentsList");
 
+    const statusFilter = document.getElementById("asgStatusFilter");
+    const actionError = document.getElementById("asgActionError");
+
     const titleInput = document.getElementById("asgTitle");
     const classSelect = document.getElementById("asgClass");
     const sectionSelect = document.getElementById("asgSection");
@@ -22,12 +25,13 @@ document.addEventListener("DOMContentLoaded", () => {
     let isSubmitting = false;
     let activeRequestKey = null;
     let uncertainOutcome = false;
+    const transitionInFlight = new Set();
 
-    function newRequestKey() {
+    function newRequestKey(prefix = "asg_") {
         if (window.crypto && typeof window.crypto.randomUUID === "function") {
-            return "asg_" + window.crypto.randomUUID().replace(/-/g, "");
+            return prefix + window.crypto.randomUUID().replace(/-/g, "");
         }
-        return "asg_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 12);
+        return prefix + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 12);
     }
 
     function getSessionRole() {
@@ -57,6 +61,29 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    function formatUtcToIst(isoString) {
+        if (!isoString) return "";
+        let normalized = String(isoString).trim();
+        if (!normalized) return "";
+        if (!normalized.includes("T") && normalized.includes(" ")) {
+            normalized = normalized.replace(" ", "T");
+        }
+        if (!normalized.endsWith("Z") && !/[+-]\d{2}:?\d{2}$/.test(normalized)) {
+            normalized += "Z";
+        }
+        const dt = new Date(normalized);
+        if (!Number.isFinite(dt.getTime())) return isoString;
+        try {
+            return new Intl.DateTimeFormat("en-IN", {
+                timeZone: "Asia/Kolkata",
+                dateStyle: "medium",
+                timeStyle: "short",
+            }).format(dt) + " IST";
+        } catch {
+            return dt.toISOString();
+        }
+    }
+
     function showFormError(message) {
         if (!formError) return;
         if (!message) {
@@ -65,6 +92,17 @@ document.addEventListener("DOMContentLoaded", () => {
         } else {
             formError.textContent = message;
             formError.hidden = false;
+        }
+    }
+
+    function showActionError(message) {
+        if (!actionError) return;
+        if (!message) {
+            actionError.textContent = "";
+            actionError.hidden = true;
+        } else {
+            actionError.textContent = message;
+            actionError.hidden = false;
         }
     }
 
@@ -130,6 +168,52 @@ document.addEventListener("DOMContentLoaded", () => {
         grid.appendChild(card);
     }
 
+    async function handleTransition(item, action, button) {
+        if (transitionInFlight.has(item.id)) return;
+        const isPublish = action === "publish";
+        const confirmMsg = isPublish
+            ? `Publish "${item.title}"? It will become ready for student delivery.`
+            : `Unpublish "${item.title}" back to Draft? Publication history will be preserved.`;
+        if (!window.confirm(confirmMsg)) return;
+
+        showActionError("");
+        transitionInFlight.add(item.id);
+        button.disabled = true;
+        button.textContent = isPublish ? "Publishing..." : "Unpublishing...";
+
+        const reqKey = newRequestKey(isPublish ? "pub_" : "unpub_");
+        try {
+            const res = await window.authenticatedFetch(
+                `/assignments/${encodeURIComponent(item.id)}/${action}`,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        request_key: reqKey,
+                        expected_status: item.status || "Draft",
+                    }),
+                }
+            );
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.detail || `Failed to ${action} assignment.`);
+            }
+            await loadAssignments();
+        } catch (err) {
+            button.disabled = false;
+            button.textContent = isPublish ? "Publish" : "Unpublish";
+            if (err?.name === "TypeError" || err?.name === "AbortError") {
+                showActionError(
+                    "Connection interrupted while updating publication status. Please refresh to verify current state before retrying."
+                );
+            } else {
+                showActionError(err?.message || `Unable to ${action} assignment.`);
+            }
+        } finally {
+            transitionInFlight.delete(item.id);
+        }
+    }
+
     function buildAssignmentCard(item) {
         const card = document.createElement("div");
         card.className = "assignment-card";
@@ -162,24 +246,58 @@ document.addEventListener("DOMContentLoaded", () => {
         const footer = document.createElement("div");
         footer.className = "assignment-footer";
 
+        const left = document.createElement("div");
+        left.className = "assignment-footer-left";
+
         const creator = document.createElement("span");
         creator.className = "submissions-badge";
         const byName = item.created_by_name || item.teacher_name || "Faculty";
         creator.textContent = `Created by: ${byName}`;
+        left.appendChild(creator);
+
+        const isPublished = item.status === "Published";
+        if (isPublished && item.published_at) {
+            const pubMeta = document.createElement("span");
+            pubMeta.className = "assignment-pub-meta";
+            const pubBy = item.published_by_name ? ` by ${item.published_by_name}` : "";
+            pubMeta.textContent = `Published: ${formatUtcToIst(item.published_at)}${pubBy}`;
+            left.appendChild(pubMeta);
+        }
+
+        const right = document.createElement("div");
+        right.className = "assignment-footer-right";
 
         const badge = document.createElement("span");
-        badge.className = "status-active";
-        badge.textContent = "Saved";
+        badge.className = isPublished ? "status-published" : "status-draft";
+        badge.textContent = isPublished ? "Published" : "Draft";
+        right.appendChild(badge);
 
-        footer.append(creator, badge);
+        const actionBtn = document.createElement("button");
+        actionBtn.type = "button";
+        if (isPublished) {
+            actionBtn.className = "btn-card-unpublish";
+            actionBtn.textContent = "Unpublish";
+            actionBtn.addEventListener("click", () => handleTransition(item, "unpublish", actionBtn));
+        } else {
+            actionBtn.className = "btn-card-publish";
+            actionBtn.textContent = "Publish";
+            actionBtn.addEventListener("click", () => handleTransition(item, "publish", actionBtn));
+        }
+        right.appendChild(actionBtn);
+
+        footer.append(left, right);
         card.append(top, heading, description, footer);
         return card;
     }
 
     function renderAssignments(items) {
         if (!grid) return;
+        const selectedStatus = statusFilter ? statusFilter.value : "";
         if (!Array.isArray(items) || items.length === 0) {
-            renderStateCard("No assignments have been created yet.", false);
+            const emptyText = selectedStatus
+                ? `No ${selectedStatus.toLowerCase()} assignments found.`
+                : "No assignments have been created yet.";
+            renderStateCard(emptyText, false);
             return;
         }
         grid.innerHTML = "";
@@ -190,8 +308,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
     async function loadAssignments() {
         renderStateCard("Loading assignments...", false);
+        showActionError("");
         try {
-            const res = await window.authenticatedFetch("/assignments");
+            const selectedStatus = statusFilter ? statusFilter.value : "";
+            const url = selectedStatus
+                ? `/assignments?status=${encodeURIComponent(selectedStatus)}`
+                : "/assignments";
+            const res = await window.authenticatedFetch(url);
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
                 throw new Error(data.detail || "Unable to load assignments.");
@@ -276,7 +399,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         try {
             const res = await window.authenticatedFetch(`/classes/${encodeURIComponent(selectedId)}/subjects`);
-            if (token !== classLoadToken) return; // stale response guard
+            if (token !== classLoadToken) return;
             const data = await res.json().catch(() => []);
             if (!res.ok) {
                 throw new Error(data.detail || "Unable to load subjects for this class.");
@@ -338,6 +461,7 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
     if (classSelect) classSelect.addEventListener("change", onClassChange);
+    if (statusFilter) statusFilter.addEventListener("change", loadAssignments);
 
     [titleInput, classSelect, sectionSelect, subjectSelect, dueInput, instructionsInput].forEach(el => {
         if (el) {

@@ -14,7 +14,40 @@
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
+    gap: 16px;
+    flex-wrap: wrap;
     margin-bottom: 24px;
+}
+
+.assignment-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.assignment-filter-select {
+    padding: 10px 12px;
+    border: 1px solid #d8d8d8;
+    border-radius: 8px;
+    font-size: 14px;
+    font-family: inherit;
+    background: #fff;
+    color: var(--text-dark);
+    outline: none;
+}
+
+.assignment-filter-select:focus {
+    border-color: var(--olive);
+}
+
+.assignment-action-error {
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #b91c1c;
+    font-size: 13px;
 }
 
 .add-assignment-btn {
@@ -143,8 +176,22 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
     padding-top: 12px;
     border-top: 1px solid #f0f0f0;
+}
+
+.assignment-footer-left {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.assignment-footer-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
 }
 
 .submissions-badge {
@@ -153,7 +200,13 @@
     font-weight: 500;
 }
 
-.status-active {
+.assignment-pub-meta {
+    font-size: 11px;
+    color: #4b5563;
+}
+
+.status-active,
+.status-published {
     font-size: 11px;
     font-weight: 600;
     text-transform: uppercase;
@@ -161,6 +214,43 @@
     background: #dcfce7;
     padding: 3px 8px;
     border-radius: 10px;
+}
+
+.status-draft {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: #92400e;
+    background: #fef3c7;
+    padding: 3px 8px;
+    border-radius: 10px;
+}
+
+.btn-card-publish,
+.btn-card-unpublish {
+    padding: 5px 11px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.btn-card-publish {
+    border: none;
+    background: var(--olive);
+    color: #fff;
+}
+
+.btn-card-unpublish {
+    border: 1px solid #d1d5db;
+    background: #fff;
+    color: var(--text-dark);
+}
+
+.btn-card-publish:disabled,
+.btn-card-unpublish:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
 }
 
 /* MODAL */

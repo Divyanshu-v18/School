@@ -213,7 +213,14 @@ def get_exam_detail(exam_id: int, request: Request):
     """Retrieve a single exam with its participating classes and exam_class_subjects."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
-            cur.execute("SELECT * FROM exams WHERE id = %s", (exam_id,))
+            cur.execute(
+                """
+                SELECT id, name, academic_year, term, start_date, end_date, default_max_marks
+                FROM exams
+                WHERE id = %s
+                """,
+                (exam_id,),
+            )
             exam = cur.fetchone()
             if not exam:
                 raise HTTPException(status_code=404, detail="Exam not found.")
@@ -498,7 +505,14 @@ def duplicate_exam(exam_id: int, payload: ExamDuplicate):
 
     try:
         with db_cursor(dictionary=True, autocommit=False) as (cur, conn):
-            cur.execute("SELECT * FROM exams WHERE id = %s", (exam_id,))
+            cur.execute(
+                """
+                SELECT academic_year, term, start_date, end_date, default_max_marks
+                FROM exams
+                WHERE id = %s
+                """,
+                (exam_id,),
+            )
             src = cur.fetchone()
             if not src:
                 raise HTTPException(status_code=404, detail="Exam not found.")

@@ -64,10 +64,19 @@
                         <p>Track class homework tasks, submission deadlines, and student grading.</p>
                     </div>
 
-                    <button class="add-assignment-btn" id="openAddAssignmentBtn">
-                        + Create Assignment
-                    </button>
+                    <div class="assignment-header-actions">
+                        <select id="asgStatusFilter" class="assignment-filter-select" aria-label="Filter assignments by status">
+                            <option value="">All Statuses</option>
+                            <option value="Draft">Draft</option>
+                            <option value="Published">Published</option>
+                        </select>
+                        <button class="add-assignment-btn" id="openAddAssignmentBtn">
+                            + Create Assignment
+                        </button>
+                    </div>
                 </div>
+
+                <div class="assignment-action-error" id="asgActionError" hidden></div>
 
                 <!-- ASSIGNMENTS GRID -->
                 <div class="assignments-grid" id="assignmentsList">

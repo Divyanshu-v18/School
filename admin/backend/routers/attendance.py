@@ -54,7 +54,10 @@ def get_attendance(
                 conditions.append("section = %s")
                 params.append(section)
 
-            sql = "SELECT * FROM attendance"
+            sql = (
+                "SELECT attendance_id, student_id, student_name, "
+                "class_name, section, date, status FROM attendance"
+            )
 
             if conditions:
                 sql += " WHERE " + " AND ".join(conditions)
@@ -149,7 +152,10 @@ def get_teacher_attendance(
                 conditions.append("date = %s")
                 params.append(date.today())
 
-            sql = "SELECT * FROM teacher_attendance"
+            sql = (
+                "SELECT id, teacher_id, teacher_name, post, "
+                "date, status, time_in, time_out FROM teacher_attendance"
+            )
             if conditions:
                 sql += " WHERE " + " AND ".join(conditions)
             sql += " ORDER BY date DESC, teacher_name"
