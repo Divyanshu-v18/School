@@ -307,7 +307,9 @@ document.addEventListener("DOMContentLoaded", () => {
             (e) => Boolean(e.is_urgent) || normalizeCategory(e) === "urgent"
         );
 
-        if (typeof window.updateUrgentBellBadge === "function") {
+        if (typeof window.updateUrgentNotifications === "function") {
+            window.updateUrgentNotifications(allEvents);
+        } else if (typeof window.updateUrgentBellBadge === "function") {
             window.updateUrgentBellBadge(urgentItems);
         }
 

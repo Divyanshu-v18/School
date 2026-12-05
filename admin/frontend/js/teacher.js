@@ -11,7 +11,6 @@
 
     let teachers = [];
 
-    const apiBase = () => (window.API_BASE_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
     const authenticatedFetch = (url, options) => {
         if (typeof window.authenticatedFetch !== "function") {
             throw new Error("Authentication helper is unavailable. Check api.js.");
@@ -134,7 +133,7 @@
     async function loadTeachers() {
         if (!teacherTableBody) return;
         try {
-            const response = await authenticatedFetch(`${apiBase()}/teachers`);
+            const response = await authenticatedFetch("/teachers");
             if (!response.ok) throw new Error(`Unable to load teachers (HTTP ${response.status}).`);
             const data = await response.json();
             const list = Array.isArray(data) ? data : data?.teachers;
@@ -164,7 +163,7 @@
             onConfirm: async () => {
                 try {
                     const response = await authenticatedFetch(
-                        `${apiBase()}/teachers/${encodeURIComponent(teacherId)}`,
+                        `/teachers/${encodeURIComponent(teacherId)}`,
                         { method: "DELETE" }
                     );
                     if (!response.ok) {

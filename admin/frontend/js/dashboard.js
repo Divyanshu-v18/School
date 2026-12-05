@@ -6,52 +6,11 @@ document.addEventListener("DOMContentLoaded", () => {
        AUTHENTICATED API REQUESTS
     ======================================== */
 
-    function getAdminSession() {
-        try {
-            const session = JSON.parse(
-                sessionStorage.getItem("abc_school_session") || "null"
-            );
-
-            if (
-                !session ||
-                !session.authenticated ||
-                !session.user ||
-                session.user.role !== "admin"
-            ) {
-                return null;
-            }
-
-            return session;
-        } catch (error) {
-            console.error("Unable to read Admin session:", error);
-            return null;
+    function request(endpoint, options = {}) {
+        if (typeof window.authenticatedFetch !== "function") {
+            throw new Error("Shared API client is unavailable. Please reload and sign in again.");
         }
-    }
-
-    async function authenticatedFetch(url, options = {}) {
-        if (typeof window.authenticatedFetch === "function") {
-            return window.authenticatedFetch(url, options);
-        }
-
-        const headers = new Headers(options.headers || {});
-
-        const response = await fetch(url, {
-            ...options,
-            headers,
-            credentials: "include"
-        });
-
-        if (response.status === 401) {
-            sessionStorage.removeItem("abc_school_session");
-            window.location.href = "login.html";
-            throw new Error("Admin session expired or invalid.");
-        }
-
-        return response;
-    }
-
-    function getApiBase() {
-        return window.API_BASE_URL || "http://127.0.0.1:8000";
+        return window.authenticatedFetch(endpoint, options);
     }
 
     /* ========================================
@@ -122,7 +81,9 @@ document.addEventListener("DOMContentLoaded", () => {
         if (examsFailed) problems.push("Upcoming exams could not be loaded.");
         loadError.textContent = problems.join(" ");
         loadError.hidden = problems.length === 0;
-        retryButton.hidden = problems.length === 0 || !getAdminSession();
+        const hasAdminSession = typeof window.getAdminSession === "function"
+            && Boolean(window.getAdminSession());
+        retryButton.hidden = problems.length === 0 || !hasAdminSession;
         retryButton.disabled = statsLoading || examsLoading;
         retryButton.textContent = retryButton.disabled ? "Loading…" : "Retry loading";
     }
@@ -136,8 +97,8 @@ document.addEventListener("DOMContentLoaded", () => {
         statsLoading = true;
         updateRetryState();
         try {
-            const response = await authenticatedFetch(
-                `${getApiBase()}/admin/dashboard-stats`, { signal: AbortSignal.timeout(15000) }
+            const response = await request(
+                "/admin/dashboard-stats", { signal: AbortSignal.timeout(15000) }
             );
 
             if (!response.ok) {
@@ -294,8 +255,8 @@ document.addEventListener("DOMContentLoaded", () => {
         updateRetryState();
 
         try {
-            const response = await authenticatedFetch(
-                `${getApiBase()}/exams`, { signal: AbortSignal.timeout(15000) }
+            const response = await request(
+                "/exams", { signal: AbortSignal.timeout(15000) }
             );
 
             if (!response.ok) {
@@ -327,7 +288,7 @@ document.addEventListener("DOMContentLoaded", () => {
             console.error("Error loading upcoming exams:", error);
             examsFailed = true;
 
-            if (getAdminSession()) {
+            if (typeof window.getAdminSession === "function" && window.getAdminSession()) {
                 setMessage(examsList, "Could not load exams list.");
             }
         } finally {

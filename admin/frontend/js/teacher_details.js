@@ -12,10 +12,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const currentTeacherId = params.get("teacher_id");
     const rawReturnUrl = params.get("return_url");
 
-    function getApiBase() {
-        return (window.API_BASE_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
-    }
-
     function validTeacherId(id) {
         return /^\d+$/.test(String(id ?? "").trim()) && Number(id) > 0;
     }
@@ -104,8 +100,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
             onConfirm: async () => {
                 try {
-                    const response = await window.authenticatedFetch(
-                        `${getApiBase()}/teachers/${encodeURIComponent(teacherId)}`,
+                    const response = await request(
+                        `/teachers/${encodeURIComponent(teacherId)}`,
                         { method: "DELETE" }
                     );
 
@@ -129,12 +125,17 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
+    // Delegate authenticated requests to the canonical client in api.js.
+    function request(path, options = {}) {
+        if (typeof window.authenticatedFetch !== "function") {
+            throw new Error("Shared API client is unavailable. Please reload and sign in again.");
+        }
+        return window.authenticatedFetch(path, options);
+    }
+
     // Generic Authenticated API GET helper
     async function apiGet(path) {
-        if (typeof window.authenticatedFetch !== "function") {
-            throw new Error("Authentication helper is unavailable. Check api.js.");
-        }
-        const response = await window.authenticatedFetch(`${getApiBase()}${path}`);
+        const response = await request(path);
         if (!response.ok) {
             const error = new Error(`Request failed (HTTP ${response.status})`);
             error.status = response.status;

@@ -12,10 +12,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const currentStaffKey = params.get("staff_key") || "";
     let currentStaffData = null;
 
-    function getApiBase() {
-        return (window.API_BASE_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
-    }
-
     function goBackToStaff() {
         window.location.href = "non_teaching_staff.html";
     }
@@ -171,14 +167,14 @@ document.addEventListener("DOMContentLoaded", () => {
        -------------------------------------------------------------------------- */
     async function apiRequest(method, path, body) {
         if (typeof window.authenticatedFetch !== "function") {
-            throw new Error("Authentication helper is unavailable. Check api.js.");
+            throw new Error("Shared API client is unavailable. Please reload and sign in again.");
         }
         const options = { method };
         if (body !== undefined) {
             options.headers = { "Content-Type": "application/json" };
             options.body = JSON.stringify(body);
         }
-        const response = await window.authenticatedFetch(`${getApiBase()}${path}`, options);
+        const response = await window.authenticatedFetch(path, options);
         let data = null;
         try {
             data = await response.json();
