@@ -59,6 +59,7 @@
         "fees.html": ["admin", "staff"],
         "salary.html": ["admin", "staff"],
         "exam.html": ["admin", "teacher"],
+        "assignment.html": ["admin", "teacher"],
         "timetable.html": ["admin", "teacher", "staff"],
         "transport.html": ["admin", "staff"],
         "calendar.html": ["admin", "teacher", "staff"],

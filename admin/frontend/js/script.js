@@ -118,7 +118,7 @@ if (notificationBtn) {
         "help.html": ["admin", "teacher", "staff"], "class.html": ["admin"],
         "class_details.html": ["admin"], "section_details.html": ["admin"],
         "student_details.html": ["admin"], "teacher_details.html": ["admin"],
-        "assignment.html": ["admin"], "library.html": ["admin"]
+        "assignment.html": ["admin", "teacher"], "library.html": ["admin"]
     };
     const allowedRoles = pageRoles[file] || ["admin"];
 

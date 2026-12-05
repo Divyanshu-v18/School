@@ -36,6 +36,8 @@ ROLE_PERMISSIONS = {
         ("GET", "/timetable"),
         ("GET", "/teachers/{teacher_id}/academic"),
         ("GET", "/calendar/events"),
+        ("GET", "/assignments"),
+        ("POST", "/assignments"),
     },
     "staff": {
     # Existing student, teacher and other permissions...

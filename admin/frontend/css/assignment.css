@@ -84,6 +84,7 @@
     font-size: 16px;
     font-weight: 600;
     color: var(--text-dark);
+    overflow-wrap: anywhere;
 }
 
 .assignment-desc {
@@ -91,6 +92,51 @@
     font-size: 13px;
     line-height: 1.5;
     color: #4b5563;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.assignment-state-card {
+    grid-column: 1 / -1;
+    background: #fff;
+    border: 1px dashed #d8d8d8;
+    border-radius: 12px;
+    padding: 32px 24px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 14px;
+}
+
+.assignment-state-error {
+    border-color: #fca5a5;
+    background: #fef2f2;
+    color: #b91c1c;
+}
+
+.assignment-retry-btn {
+    margin-top: 12px;
+    padding: 7px 14px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    background: #fff;
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.assignment-form-error {
+    margin-bottom: 14px;
+    padding: 10px 12px;
+    border-radius: 7px;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #b91c1c;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.btn-save:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
 }
 
 .assignment-footer {
