@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Node",
+    "types": ["node"],
+    "maxNodeModuleJsDepth": 0,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false
+  },
+  "include": [
+    "admin/frontend/js/api.js",
+    "admin/frontend/worker.js",
+    "types/frontend-globals.d.ts"
+  ],
+  "exclude": ["node_modules", "admin/frontend/js.zip"]
+}

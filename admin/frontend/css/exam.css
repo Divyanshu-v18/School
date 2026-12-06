@@ -593,7 +593,3 @@
     border: 1px solid #e2e8e0;
     font-size: 13px;
 }
-    .exam-toolbar { flex-direction: column; align-items: stretch; }
-    .add-result-inline { flex-direction: column; align-items: stretch; }
-    .add-result-inline input { width: 100% !important; }
-}
