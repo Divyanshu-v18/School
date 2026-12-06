@@ -5,6 +5,7 @@
 !.env.example
 
 # Python environments and generated files
+node_modules/
 admin/backend/venv/
 admin/backend/.venv/
 __pycache__/

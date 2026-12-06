@@ -152,6 +152,7 @@
        AUTHENTICATED FETCH
     ======================================== */
     
+    /** @param {RequestInit} options */
     async function authenticatedFetch(endpoint, options = {}) {
         const url = resolveApiUrl(endpoint);
     
@@ -239,6 +240,7 @@
         },
 
         post(endpoint, data = null, options = {}) {
+            /** @type {RequestInit} */
             const request = { ...options, method: "POST" };
 
             if (data !== null && data !== undefined) {
@@ -252,6 +254,7 @@
         },
 
         put(endpoint, data = null, options = {}) {
+            /** @type {RequestInit} */
             const request = { ...options, method: "PUT" };
 
             if (data !== null && data !== undefined) {
@@ -265,6 +268,7 @@
         },
 
         patch(endpoint, data = null, options = {}) {
+            /** @type {RequestInit} */
             const request = { ...options, method: "PATCH" };
 
             if (data !== null && data !== undefined) {

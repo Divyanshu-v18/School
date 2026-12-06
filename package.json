@@ -1,0 +1,25 @@
+{
+  "name": "school-management-frontend-quality",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Validation tooling for the static School Management System frontend",
+  "scripts": {
+    "frontend:syntax": "node scripts/check_frontend_syntax.cjs",
+    "frontend:test": "node --test tests/*.test.cjs",
+    "frontend:lint": "eslint admin/frontend/js admin/frontend/worker.js scripts tests --max-warnings 0",
+    "frontend:types": "tsc -p jsconfig.json",
+    "frontend:html": "html-validate \"admin/frontend/**/*.html\"",
+    "frontend:css": "stylelint \"admin/frontend/css/**/*.css\"",
+    "frontend:assets": "python3 scripts/check_frontend_assets.py",
+    "frontend:assets-test": "python3 -m unittest tests/test_frontend_assets.py",
+    "frontend:production-check": "python3 scripts/check_frontend_production.py",
+    "frontend:check": "npm run frontend:syntax && npm run frontend:test && npm run frontend:lint && npm run frontend:types && npm run frontend:html && npm run frontend:css && npm run frontend:assets-test && npm run frontend:assets && npm run frontend:production-check"
+  },
+  "devDependencies": {
+    "eslint": "9.39.1",
+    "@types/node": "22.15.32",
+    "html-validate": "10.4.0",
+    "stylelint": "16.25.0",
+    "typescript": "5.9.3"
+  }
+}
