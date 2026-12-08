@@ -38,8 +38,6 @@ __pycache__/
 /reports/
 /docs/
 /files/
-/admin/backend/tests/*
-!/admin/backend/tests/test_subjects_refactor.py
 /admin/frontend/tests/
 
 # Logs and archives
