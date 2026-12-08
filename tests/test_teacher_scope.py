@@ -31,9 +31,9 @@ def school(test_db, monkeypatch):
         INSERT INTO student_personal_details VALUES (103,'ADM103','9','A');
         INSERT INTO results(exam_id,class_subject_id,student_id,marks_obtained,max_marks)
             VALUES (4,13,101,87,100),(4,12,102,64,100);
-        CREATE TABLE attendance(student_id INTEGER,student_name TEXT,class_name TEXT,section TEXT,
+        CREATE TABLE attendance(attendance_id INTEGER PRIMARY KEY AUTOINCREMENT,student_id INTEGER,student_name TEXT,class_name TEXT,section TEXT,
             date TEXT,status TEXT, UNIQUE(student_id,date));
-        CREATE TABLE teacher_attendance(teacher_id INTEGER,teacher_name TEXT,post TEXT,date TEXT,
+        CREATE TABLE teacher_attendance(id INTEGER PRIMARY KEY AUTOINCREMENT,teacher_id INTEGER,teacher_name TEXT,post TEXT,date TEXT,
             status TEXT,time_in TEXT,time_out TEXT, UNIQUE(teacher_id,date));
     """)
     original = _SQLiteCursorWrapper.execute
