@@ -8,6 +8,7 @@ import re
 import sqlite3
 import sys
 from contextlib import contextmanager
+from datetime import date, datetime
 from pathlib import Path
 
 from starlette.requests import Request
@@ -28,6 +29,20 @@ from main import app  # noqa: E402
 admin_request = Request({"type": "http", "state": {"user": {"id": 1, "role": "admin"}}})
 
 
+def _normalize_sqlite_params(params):
+    def _conv(v):
+        if isinstance(v, datetime):
+            return v.isoformat(sep=" ")
+        if isinstance(v, date):
+            return v.isoformat()
+        return v
+    if isinstance(params, dict):
+        return {k: _conv(v) for k, v in params.items()}
+    if isinstance(params, list):
+        return [_conv(v) for v in params]
+    return tuple(_conv(v) for v in params)
+
+
 class _SQLiteCursorWrapper:
     """Translates MySQL %s placeholders and row dicts for sqlite3."""
 
@@ -41,7 +56,7 @@ class _SQLiteCursorWrapper:
     def execute(self, sql: str, params=()):
         q = sql.replace("%s", "?")
         # Normalize MySQL-specific LIKE/CONCAT if any; our queries use standard SQL
-        self._cur.execute(q, params)
+        self._cur.execute(q, _normalize_sqlite_params(params))
         self.lastrowid = self._cur.lastrowid
         self.rowcount = self._cur.rowcount
 
