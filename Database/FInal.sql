@@ -648,3 +648,50 @@ CREATE TABLE `staff_attendance` (
   PRIMARY KEY (`staff_id`,`date`),
   CONSTRAINT `fk_staff_attendance_employee` FOREIGN KEY (`staff_id`) REFERENCES `staff_employees` (`staff_id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+
+CREATE TABLE `assignments` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `title` varchar(200) NOT NULL,
+  `class_id` int NOT NULL,
+  `section` varchar(10) DEFAULT NULL,
+  `class_subject_id` int NOT NULL,
+  `due_date` date NOT NULL,
+  `instructions` text,
+  `status` enum('Draft','Published') NOT NULL DEFAULT 'Draft',
+  `published_at` datetime(6) DEFAULT NULL,
+  `published_by_user_id` int DEFAULT NULL,
+  `request_key` varchar(64) NOT NULL,
+  `created_by_user_id` int DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_assignments_request_key` (`request_key`),
+  KEY `idx_assignments_class_due` (`class_id`,`due_date`),
+  KEY `idx_assignments_class_subject` (`class_subject_id`),
+  KEY `idx_assignments_creator` (`created_by_user_id`),
+  KEY `idx_assignments_status_class_due` (`status`,`class_id`,`due_date`),
+  KEY `fk_assignments_publisher` (`published_by_user_id`),
+  CONSTRAINT `fk_assignments_class` FOREIGN KEY (`class_id`) REFERENCES `classes` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_assignments_class_subject` FOREIGN KEY (`class_subject_id`) REFERENCES `class_subjects` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_assignments_creator` FOREIGN KEY (`created_by_user_id`) REFERENCES `app_users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_assignments_publisher` FOREIGN KEY (`published_by_user_id`) REFERENCES `app_users` (`user_id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `assignment_publication_events` (
+  `event_id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `assignment_id` int NOT NULL,
+  `event_type` enum('PUBLISH','UNPUBLISH') NOT NULL,
+  `previous_status` enum('Draft','Published') NOT NULL,
+  `new_status` enum('Draft','Published') NOT NULL,
+  `performed_by_user_id` int DEFAULT NULL,
+  `performed_by_name` varchar(100) DEFAULT NULL,
+  `performed_at` datetime(6) NOT NULL,
+  `request_key` varchar(64) DEFAULT NULL,
+  PRIMARY KEY (`event_id`),
+  UNIQUE KEY `uq_asg_pub_event_request_key` (`request_key`),
+  KEY `idx_asg_pub_events_asg_time` (`assignment_id`,`performed_at`,`event_id`),
+  KEY `idx_asg_pub_events_actor` (`performed_by_user_id`),
+  CONSTRAINT `fk_asg_pub_events_actor` FOREIGN KEY (`performed_by_user_id`) REFERENCES `app_users` (`user_id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_asg_pub_events_assignment` FOREIGN KEY (`assignment_id`) REFERENCES `assignments` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
