@@ -6,6 +6,7 @@ Database credentials must be supplied through environment variables or .env.
 
 import logging
 import os
+import random
 import threading
 import time
 from contextlib import contextmanager
@@ -104,6 +105,7 @@ def _get_pool():
                     "user": DB_USER,
                     "password": DB_PASSWORD,
                     "database": DB_NAME,
+                    "autocommit": False
                 }
                 if USE_SSL:
                     config.update(
@@ -205,3 +207,87 @@ def db_cursor(
                     "Failed to close connection during cleanup",
                     exc_info=True,
                 )
+
+
+class TransientDatabaseError(RuntimeError):
+    """Raised when a transient MySQL/TiDB transaction or connection failure prevents completion."""
+
+
+_RETRYABLE_CONFLICT_ERRNOS = frozenset({1213, 9007})
+_TRANSIENT_DB_ERRNOS = frozenset({1213, 9007, 1205, 2006, 2013})
+
+
+def run_transactional_with_retry(
+    fn,
+    *,
+    database: str = DB_NAME,
+    dictionary: bool = False,
+    max_attempts: int = 3,
+    cursor_cm=None,
+):
+    """Execute `fn(cursor, connection)` in an explicit transaction with bounded conflict retry.
+
+    Retries ONLY pre-commit conflict errors (1213 deadlock, 9007 TiDB write conflict)
+    and ONLY after a confirmed rollback and connection cleanup. Never retries commit
+    failures, rollback failures, 1205 lock timeouts, or 2006/2013 connection drops.
+    """
+    if cursor_cm is not None and cursor_cm is not db_cursor:
+        with cursor_cm(dictionary=dictionary) as (cur, conn):
+            return fn(cur, conn)
+
+    attempts = max(1, int(max_attempts))
+    for attempt in range(1, attempts + 1):
+        connection = None
+        cursor = None
+        committing = False
+        rollback_ok = False
+        try:
+            connection = get_connection_by_name(database)
+            cursor = connection.cursor(dictionary=dictionary)
+            result = fn(cursor, connection)
+            committing = True
+            connection.commit()
+            return result
+        except Exception as exc:
+            if not committing and connection is not None:
+                try:
+                    connection.rollback()
+                    rollback_ok = True
+                except Exception:
+                    rollback_ok = False
+                    logger.warning(
+                        "Database rollback failed during retryable transaction handling",
+                        exc_info=True,
+                    )
+            errno = getattr(exc, "errno", None)
+            can_retry = (
+                not committing
+                and rollback_ok
+                and errno in _RETRYABLE_CONFLICT_ERRNOS
+                and attempt < attempts
+            )
+            if not can_retry:
+                if committing or errno in _TRANSIENT_DB_ERRNOS:
+                    if isinstance(exc, mysql.connector.Error) or committing:
+                        raise TransientDatabaseError(
+                            "Transient database failure during transaction."
+                        ) from exc
+                raise
+        finally:
+            if cursor is not None:
+                try:
+                    cursor.close()
+                except Exception:
+                    logger.warning(
+                        "Failed to close cursor during cleanup",
+                        exc_info=True,
+                    )
+            if connection is not None:
+                try:
+                    connection.close()
+                except Exception:
+                    logger.warning(
+                        "Failed to close connection during cleanup",
+                        exc_info=True,
+                    )
+        time.sleep(0.02 * attempt + random.uniform(0.0, 0.02))

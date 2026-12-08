@@ -55,7 +55,27 @@ class _SQLiteCursorWrapper:
 
     def execute(self, sql: str, params=()):
         q = sql.replace("%s", "?")
-        # Normalize MySQL-specific LIKE/CONCAT if any; our queries use standard SQL
+
+        # Translate the MySQL exam-results upsert into SQLite syntax.
+        if (
+            re.search(r"\bINSERT\s+INTO\s+results\b", q, re.IGNORECASE)
+            and re.search(r"\bON\s+DUPLICATE\s+KEY\s+UPDATE\b", q, re.IGNORECASE)
+        ):
+            q = re.sub(
+                r"ON\s+DUPLICATE\s+KEY\s+UPDATE\s+"
+                r"marks_obtained\s*=\s*VALUES\(marks_obtained\)\s*,\s*"
+                r"max_marks\s*=\s*VALUES\(max_marks\)",
+                """
+                ON CONFLICT(exam_id, student_id, class_subject_id)
+                DO UPDATE SET
+                    marks_obtained = excluded.marks_obtained,
+                    max_marks = excluded.max_marks
+                """,
+                q,
+                count=1,
+                flags=re.IGNORECASE,
+            )
+
         self._cur.execute(q, _normalize_sqlite_params(params))
         self.lastrowid = self._cur.lastrowid
         self.rowcount = self._cur.rowcount

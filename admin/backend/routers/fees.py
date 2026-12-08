@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from services import fee_ledger as ledger
 from services.fee_audit import append as _log_fee_audit, clocks
 from models.fee import AdvanceAdjustment, FeeHeadEdit
-from database import db_cursor
+from database import TransientDatabaseError, db_cursor, run_transactional_with_retry
 from services.fee_defaults import initialize_heads
 from models.fee import FeeHeadIn, FeeOverviewQuery, FeePaymentReversalIn, FeePaymentUpdate, FeeStructureBulk, FineWaiverUpdate
 
@@ -822,7 +822,7 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
         raise HTTPException(422, "Invalid payment date.")
     if day > _today():
         raise HTTPException(422, "Future collection date is invalid.")
-    with db_cursor(dictionary=True) as (cur, _):
+    def _collect_tx(cur, _conn):
         ledger.lock_student(cur, data.student_id)
         fingerprint = _collection_fingerprint(data)
         prior = _collection_receipt(cur, data.idempotency_key, fingerprint)
@@ -904,6 +904,16 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
                        payment_id=pid, year=year, updated={k:v for k,v in receipt.items() if k!="message"} | {"remarks":data.remarks,"student_name":payer,"class_name":state["class_key"],"head_id":target["head_id"]})
         ledger.allocate(cur, _ledger(cur, data.student_id, year), _today(), actor)
         return receipt
+
+    try:
+        return run_transactional_with_retry(
+            _collect_tx, dictionary=True, max_attempts=3, cursor_cm=db_cursor
+        )
+    except TransientDatabaseError as exc:
+        raise HTTPException(
+            503,
+            "Fee service is temporarily busy. Please verify payment history before retrying.",
+        ) from exc
 
 
 
