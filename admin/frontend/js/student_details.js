@@ -231,6 +231,55 @@ document.addEventListener("DOMContentLoaded", () => {
             Object.entries(fields).forEach(([elementId, value]) => {
                 setText(elementId, value);
             });
+
+            // Transport Information card
+            const overviewGrid = document.querySelector("#panel-overview .overview-grid");
+            const existingTransportCard = document.getElementById("transportInfoCard");
+
+            if (existingTransportCard) {
+                existingTransportCard.remove();
+            }
+
+            const transportEnrolled =
+                student.transport_enrolled === true ||
+                Number(student.transport_enrolled) === 1;
+
+            if (transportEnrolled && overviewGrid) {
+                const transportCard = document.createElement("section");
+                transportCard.className = "overview-card";
+                transportCard.id = "transportInfoCard";
+
+                const heading = document.createElement("h2");
+                heading.textContent = "Transport Information";
+
+                const details = document.createElement("dl");
+                details.className = "profile-details-grid";
+
+                const transportFields = [
+                    ["Transport Status", student.transport_status || "Assigned"],
+                    ["Pickup / Drop Stop", student.pickup_drop_stop],
+                    ["Assigned Route", student.route_name],
+                    ["Assigned Vehicle", student.vehicle_number],
+                    ["Emergency Contact", student.emergency_contact]
+                ];
+
+                transportFields.forEach(([label, value]) => {
+                    const term = document.createElement("dt");
+                    term.textContent = label;
+
+                    const description = document.createElement("dd");
+                    description.textContent =
+                        value === null || value === undefined || value === ""
+                            ? "-"
+                            : String(value);
+
+                    details.append(term, description);
+                });
+
+                transportCard.append(heading, details);
+                overviewGrid.appendChild(transportCard);
+            }
+
             return student;
         } catch (error) {
             console.error("Error loading student overview:", error);
@@ -264,9 +313,9 @@ document.addEventListener("DOMContentLoaded", () => {
         });
 
         if (tabName === "fees") {
-            loadFees();            // always fetch fresh fee details
+            loadFees();
         } else if (tabName === "attendance") {
-            loadAttendance();      // always fetch fresh attendance
+            loadAttendance();
         } else if (tabName !== "overview") {
             loadRecords(tabName);
         }
@@ -359,7 +408,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     }
 
-    function monthLabel(key) {   // "2026-04" -> "Apr 2026"
+    function monthLabel(key) {
         return new Date(`${key}-01T00:00:00`).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
     }
 
@@ -405,11 +454,14 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!rows.length) {
             const tr = document.createElement("tr");
             const td = document.createElement("td");
-            td.colSpan = 4; td.className = "table-empty";
+            td.colSpan = 4;
+            td.className = "table-empty";
             td.textContent = "No attendance has been recorded for this student yet.";
-            tr.appendChild(td); bodyEl.appendChild(tr);
+            tr.appendChild(td);
+            bodyEl.appendChild(tr);
             return;
         }
+
         rows.forEach(row => {
             const tr = document.createElement("tr");
             appendCells(tr, [
@@ -449,10 +501,13 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!months.length) {
             const tr = document.createElement("tr");
             const td = document.createElement("td");
-            td.colSpan = 5; td.className = "table-empty";
+            td.colSpan = 5;
+            td.className = "table-empty";
             td.textContent = "No attendance has been recorded for this academic year.";
-            tr.appendChild(td); monthlyBody.appendChild(tr);
+            tr.appendChild(td);
+            monthlyBody.appendChild(tr);
         }
+
         months.forEach(key => {
             const { present: p, absent: a } = byMonth.get(key);
             const tr = document.createElement("tr");
@@ -466,7 +521,8 @@ document.addEventListener("DOMContentLoaded", () => {
             attendanceMonthFilter.replaceChildren();
             [["", "All months"], ...months.slice().reverse().map(key => [key, monthLabel(key)])].forEach(([value, text]) => {
                 const option = document.createElement("option");
-                option.value = value; option.textContent = text;
+                option.value = value;
+                option.textContent = text;
                 attendanceMonthFilter.appendChild(option);
             });
             attendanceMonthFilter.value = months.includes(previous) ? previous : "";
@@ -482,34 +538,50 @@ document.addEventListener("DOMContentLoaded", () => {
 
     async function loadAttendance() {
         if (!validStudentId(currentStudentId)) return;
-        if (attendanceLoading) { attendanceReloadQueued = true; return; }
+        if (attendanceLoading) {
+            attendanceReloadQueued = true;
+            return;
+        }
         attendanceLoading = true;
         attendanceYear = currentAcademicYear();
         updateManageAttendanceLink();
         if (!attendanceLoaded) showAttendanceMessage("Loading attendance…");
+
         try {
             const data = await apiGet(`/attendance?student_id=${encodeURIComponent(currentStudentId)}`);
             const start = Number(attendanceYear.slice(0, 4));
-            const from = `${start}-04-01`, to = `${start + 1}-03-31`;   // academic year runs April to March
+            const from = `${start}-04-01`, to = `${start + 1}-03-31`;
             attendanceRows = asRows(data)
-                .map(row => ({ date: String(row.date ?? "").slice(0, 10), status: String(row.status ?? ""),
-                               class_name: row.class_name || row.class || "", section: row.section || "" }))
+                .map(row => ({
+                    date: String(row.date ?? "").slice(0, 10),
+                    status: String(row.status ?? ""),
+                    class_name: row.class_name || row.class || "",
+                    section: row.section || ""
+                }))
                 .filter(row => /^\d{4}-\d{2}-\d{2}$/.test(row.date) && row.date >= from && row.date <= to);
             renderAttendance();
             attendanceLoaded = true;
         } catch (error) {
             console.error("Error loading attendance:", error);
-            showRetryMessage(attendanceMessageEl, attendanceContentEl, attendanceLoaded,
-                attendanceLoaded ? "Attendance may be out of date. The refresh failed." : "Could not load attendance. Please check your connection.", loadAttendance);
+            showRetryMessage(
+                attendanceMessageEl,
+                attendanceContentEl,
+                attendanceLoaded,
+                attendanceLoaded ? "Attendance may be out of date. The refresh failed." : "Could not load attendance. Please check your connection.",
+                loadAttendance
+            );
         } finally {
             attendanceLoading = false;
-            if (attendanceReloadQueued) { attendanceReloadQueued = false; loadAttendance(); }
+            if (attendanceReloadQueued) {
+                attendanceReloadQueued = false;
+                loadAttendance();
+            }
         }
     }
 
     attendanceMonthFilter?.addEventListener("change", renderAttendanceDays);
 
-    // Keep the Attendance tab up to date (no Refresh button), same as the Fees tab.
+    // Keep the Attendance tab up to date.
     let attendanceRefreshTimer = null;
     function refreshAttendanceIfVisible() {
         const panel = document.getElementById("panel-attendance");
@@ -517,16 +589,30 @@ document.addEventListener("DOMContentLoaded", () => {
         clearTimeout(attendanceRefreshTimer);
         attendanceRefreshTimer = setTimeout(loadAttendance, 150);
     }
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAttendanceIfVisible(); });
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) refreshAttendanceIfVisible();
+    });
     window.addEventListener("focus", refreshAttendanceIfVisible);
-    window.addEventListener("pageshow", event => { if (event.persisted) refreshAttendanceIfVisible(); });
-    window.addEventListener("storage", event => { if (event.key === "school_attendance_updated") refreshAttendanceIfVisible(); });
-    if ("BroadcastChannel" in window) new BroadcastChannel("school-attendance").addEventListener("message", refreshAttendanceIfVisible);
+    window.addEventListener("pageshow", event => {
+        if (event.persisted) refreshAttendanceIfVisible();
+    });
+    window.addEventListener("storage", event => {
+        if (event.key === "school_attendance_updated") refreshAttendanceIfVisible();
+    });
+    if ("BroadcastChannel" in window) {
+        new BroadcastChannel("school-attendance").addEventListener("message", refreshAttendanceIfVisible);
+    }
 
     /* ----------------------------------------
        FEES (read-only; status is changed in the Fees section)
        ---------------------------------------- */
-    const FREQUENCY_LABELS = { monthly: "Monthly", quarterly: "Quarterly", half_yearly: "Half-yearly", yearly: "Yearly", one_time: "One time" };
+    const FREQUENCY_LABELS = {
+        monthly: "Monthly",
+        quarterly: "Quarterly",
+        half_yearly: "Half-yearly",
+        yearly: "Yearly",
+        one_time: "One time"
+    };
     const feesMessageEl = document.getElementById("feesMessage");
     const feesContentEl = document.getElementById("feesContent");
     const manageFeesLink = document.getElementById("manageFeesBtn");
@@ -544,7 +630,9 @@ document.addEventListener("DOMContentLoaded", () => {
     function formatDate(iso) {
         if (!iso) return "-";
         const date = new Date(`${iso}T00:00:00`);
-        return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+        return Number.isNaN(date.getTime())
+            ? iso
+            : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
     }
 
     // The "Manage Fees" button opens this student's payment page in the Fees section.
@@ -557,7 +645,12 @@ document.addEventListener("DOMContentLoaded", () => {
             manageFeesLink.title = classKey ? "" : "Assign a class to this student to manage fees";
             return;
         }
-        const query = new URLSearchParams({ class: classKey, student_id: currentStudentId, from: "profile", academic_year: feesYear || currentAcademicYear() });
+        const query = new URLSearchParams({
+            class: classKey,
+            student_id: currentStudentId,
+            from: "profile",
+            academic_year: feesYear || currentAcademicYear()
+        });
         if (returnUrl) query.set("return_url", returnUrl);
         manageFeesLink.href = `fee_class_students.html?${query.toString()}`;
         manageFeesLink.removeAttribute("aria-disabled");
@@ -594,11 +687,18 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!rows.length) {
             const tr = document.createElement("tr");
             const td = document.createElement("td");
-            td.colSpan = columns; td.className = "table-empty"; td.textContent = emptyText;
-            tr.appendChild(td); body.appendChild(tr);
+            td.colSpan = columns;
+            td.className = "table-empty";
+            td.textContent = emptyText;
+            tr.appendChild(td);
+            body.appendChild(tr);
             return;
         }
-        rows.forEach(item => { const tr = document.createElement("tr"); build(tr, item); body.appendChild(tr); });
+        rows.forEach(item => {
+            const tr = document.createElement("tr");
+            build(tr, item);
+            body.appendChild(tr);
+        });
     }
 
     function renderFees(data) {
@@ -613,29 +713,61 @@ document.addEventListener("DOMContentLoaded", () => {
             createSummaryCard("Current Outstanding", formatCurrency(summary.outstanding))
         );
 
-        fillRows(document.getElementById("feesMonthlyBody"), data.schedule || [], 7,
-            "No monthly fee is set for this student's class.", (tr, item) => {
+        fillRows(
+            document.getElementById("feesMonthlyBody"),
+            data.schedule || [],
+            7,
+            "No monthly fee is set for this student's class.",
+            (tr, item) => {
                 tr.title = "Receipt IDs: " + item.receipt_ids.join(", ") + " · Settled: " + item.settlement_dates.join(", ");
-                appendCells(tr, [item.period, formatCurrency(item.total_due), formatCurrency(Number(item.advance_applied) ? item.advance_applied : item.paid_amount), formatDate(item.due_date)]);
+                appendCells(tr, [
+                    item.period,
+                    formatCurrency(item.total_due),
+                    formatCurrency(Number(item.advance_applied) ? item.advance_applied : item.paid_amount),
+                    formatDate(item.due_date)
+                ]);
                 appendStatus(tr, item.status);
                 appendCells(tr, [formatDate(item.payment_date), item.payment_mode]);
-            });
+            }
+        );
 
-        fillRows(document.getElementById("feesOtherBody"), data.other_fees || [], 8,
-            "No other fees are set for this student's class.", (tr, item) => {
+        fillRows(
+            document.getElementById("feesOtherBody"),
+            data.other_fees || [],
+            8,
+            "No other fees are set for this student's class.",
+            (tr, item) => {
                 const frequency = `${FREQUENCY_LABELS[item.frequency] || item.frequency}${item.installments > 1 ? ` · ${formatCurrency(item.unit_amount)} × ${item.installments}` : ""}`;
-                appendCells(tr, [item.fee_type, frequency, formatCurrency(item.total_amount), formatCurrency(item.paid_amount), formatDate(item.due_date)]);
+                appendCells(tr, [
+                    item.fee_type,
+                    frequency,
+                    formatCurrency(item.total_amount),
+                    formatCurrency(item.paid_amount),
+                    formatDate(item.due_date)
+                ]);
                 appendStatus(tr, item.status);
                 appendCells(tr, [formatDate(item.payment_date), item.payment_mode]);
-            });
+            }
+        );
 
-        fillRows(document.getElementById("feesReceiptsBody"), data.payments || [], 8,
-            "No payments have been recorded yet.", (tr, item) => {
-                appendCells(tr, [item.month, item.fee_type, formatCurrency(item.amount_paid), formatDate(item.payment_date), item.payment_mode]);
+        fillRows(
+            document.getElementById("feesReceiptsBody"),
+            data.payments || [],
+            8,
+            "No payments have been recorded yet.",
+            (tr, item) => {
+                appendCells(tr, [
+                    item.month,
+                    item.fee_type,
+                    formatCurrency(item.amount_paid),
+                    formatDate(item.payment_date),
+                    item.payment_mode
+                ]);
                 window.appendFeeAuditHistory(tr, item.audit_history);
                 appendStatus(tr, item.status);
                 appendCells(tr, [item.remarks]);
-            });
+            }
+        );
 
         const note = document.getElementById("feesYearNote");
         if (note) {
@@ -644,20 +776,28 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         feesMessageEl.hidden = !data.review_required;
         feesMessageEl.classList.remove("is-error");
-        if (data.review_required) feesMessageEl.textContent = "Historical receipts await review. Settlement totals are provisional.";
+        if (data.review_required) {
+            feesMessageEl.textContent = "Historical receipts await review. Settlement totals are provisional.";
+        }
         feesContentEl.hidden = false;
     }
 
     async function loadFees() {
         if (!validStudentId(currentStudentId)) return;
-        if (feesLoading) { feesReloadQueued = true; return; }
+        if (feesLoading) {
+            feesReloadQueued = true;
+            return;
+        }
         feesLoading = true;
         feesYear = currentAcademicYear();
         updateManageFeesLink();
         if (!feesLoaded) showFeesMessage("Loading fee details…");
+
         try {
-            const data = await apiGet(`/fees/student-payments?student_id=${encodeURIComponent(currentStudentId)}&academic_year=${encodeURIComponent(feesYear)}`);
-            if (data.no_class) {   // incomplete record: fees depend on the class
+            const data = await apiGet(
+                `/fees/student-payments?student_id=${encodeURIComponent(currentStudentId)}&academic_year=${encodeURIComponent(feesYear)}`
+            );
+            if (data.no_class) {
                 showFeesMessage("No fees to show yet: this student has no class assigned. Use Edit Profile to complete the admission details, class and section.");
                 feesLoaded = true;
                 return;
@@ -666,16 +806,23 @@ document.addEventListener("DOMContentLoaded", () => {
             feesLoaded = true;
         } catch (error) {
             console.error("Error loading fee details:", error);
-            showRetryMessage(feesMessageEl, feesContentEl, feesLoaded,
-                feesLoaded ? "Fee details may be out of date. The refresh failed." : "Could not load fee details. Please check your connection.", loadFees);
+            showRetryMessage(
+                feesMessageEl,
+                feesContentEl,
+                feesLoaded,
+                feesLoaded ? "Fee details may be out of date. The refresh failed." : "Could not load fee details. Please check your connection.",
+                loadFees
+            );
         } finally {
             feesLoading = false;
-            if (feesReloadQueued) { feesReloadQueued = false; loadFees(); }
+            if (feesReloadQueued) {
+                feesReloadQueued = false;
+                loadFees();
+            }
         }
     }
 
-    // Keep the Fees tab up to date without a Refresh button: reload whenever the page
-    // comes back into view, or the Fees section reports a change.
+    // Keep the Fees tab up to date without a Refresh button.
     let feesRefreshTimer = null;
     function refreshFeesIfVisible() {
         const panel = document.getElementById("panel-fees");
@@ -683,11 +830,19 @@ document.addEventListener("DOMContentLoaded", () => {
         clearTimeout(feesRefreshTimer);
         feesRefreshTimer = setTimeout(loadFees, 150);
     }
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshFeesIfVisible(); });
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) refreshFeesIfVisible();
+    });
     window.addEventListener("focus", refreshFeesIfVisible);
-    window.addEventListener("pageshow", event => { if (event.persisted) refreshFeesIfVisible(); });
-    window.addEventListener("storage", event => { if (event.key === "school_fees_updated") refreshFeesIfVisible(); });
-    if ("BroadcastChannel" in window) new BroadcastChannel("school-fees").addEventListener("message", refreshFeesIfVisible);
+    window.addEventListener("pageshow", event => {
+        if (event.persisted) refreshFeesIfVisible();
+    });
+    window.addEventListener("storage", event => {
+        if (event.key === "school_fees_updated") refreshFeesIfVisible();
+    });
+    if ("BroadcastChannel" in window) {
+        new BroadcastChannel("school-fees").addEventListener("message", refreshFeesIfVisible);
+    }
 
     /* ----------------------------------------
        MARKS
@@ -711,7 +866,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             });
 
-            const percentage = totalMax > 0 ? `${((totalObtained / totalMax) * 100).toFixed(1)}%` : "-";
+            const percentage = totalMax > 0
+                ? `${((totalObtained / totalMax) * 100).toFixed(1)}%`
+                : "-";
 
             summaryEl.append(
                 createSummaryCard("Exams Taken", rows.length),
@@ -759,12 +916,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 // Marks Obtained
                 const tdMarks = document.createElement("td");
-                tdMarks.textContent = r.marks_obtained !== null && r.marks_obtained !== undefined ? String(r.marks_obtained) : "-";
+                tdMarks.textContent = r.marks_obtained !== null && r.marks_obtained !== undefined
+                    ? String(r.marks_obtained)
+                    : "-";
                 tr.appendChild(tdMarks);
 
                 // Maximum Marks
                 const tdMax = document.createElement("td");
-                tdMax.textContent = r.max_marks !== null && r.max_marks !== undefined ? String(r.max_marks) : "-";
+                tdMax.textContent = r.max_marks !== null && r.max_marks !== undefined
+                    ? String(r.max_marks)
+                    : "-";
                 tr.appendChild(tdMax);
 
                 // Grade
@@ -835,7 +996,7 @@ document.addEventListener("DOMContentLoaded", () => {
         updateManageAttendanceLink();
     });
 
-    // e.g. student_details.html?student_id=10082&tab=fees (used when returning from the Fees section)
+    // e.g. student_details.html?student_id=10082&tab=fees
     const initialTab = params.get("tab");
     if (["attendance", "fees", "marks"].includes(initialTab)) activateTab(initialTab);
 });

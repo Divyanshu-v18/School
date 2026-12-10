@@ -1,3 +1,4 @@
+
 """
 Pydantic request model for Student creation and updates.
 Maps to data spread across student_details, student_personal_details,
@@ -8,8 +9,6 @@ from datetime import date
 from typing import Optional
 
 from models.safe import SafeFormModel
-
-
 from models.transport import TransportAssignment
 
 
@@ -31,6 +30,11 @@ class Student(SafeFormModel):
     class_name: Optional[str] = None
     section: Optional[str] = None
 
+    # Transportation preference
+    # True = student requires school transport
+    # False = student does not require school transport
+    transport_required: bool 
+
     # Parent details
     father_name: str
     father_aadhar_last_four: str
@@ -48,4 +52,5 @@ class Student(SafeFormModel):
 
 
 class StudentUpdate(Student):
+    # Actual transport assignment (route, stop and vehicle)
     transport: Optional[TransportAssignment] = None

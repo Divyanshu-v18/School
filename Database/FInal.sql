@@ -695,3 +695,7 @@ CREATE TABLE `assignment_publication_events` (
   CONSTRAINT `fk_asg_pub_events_actor` FOREIGN KEY (`performed_by_user_id`) REFERENCES `app_users` (`user_id`) ON DELETE SET NULL,
   CONSTRAINT `fk_asg_pub_events_assignment` FOREIGN KEY (`assignment_id`) REFERENCES `assignments` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+ALTER TABLE student_personal_details
+ADD COLUMN transport_required TINYINT(1) NOT NULL DEFAULT 0
+AFTER section;
