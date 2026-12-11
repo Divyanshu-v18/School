@@ -825,34 +825,30 @@ def upsert_exam_results_batch(exam_id: int, payload: ResultBatchUpsert, request:
             if seen_students.difference(row["student_id"] for row in cur.fetchall()):
                 raise HTTPException(403 if scope else 400, "Every student must belong to the authorized class and section." if scope else "Every student must belong to the selected class.")
 
-            cur.execute(
-                """
-                SELECT id, student_id
-                FROM results
-                WHERE exam_id = %s AND class_subject_id = %s
-                """,
-                (exam_id, payload.class_subject_id),
-            )
-            existing_by_student = {r["student_id"]: r["id"] for r in cur.fetchall()}
-
             for entry in payload.entries:
-                if entry.student_id in existing_by_student:
-                    cur.execute(
-                        """
-                        UPDATE results
-                        SET marks_obtained = %s, max_marks = %s
-                        WHERE id = %s
-                        """,
-                        (entry.marks_obtained, effective_max, existing_by_student[entry.student_id]),
-                    )
-                else:
-                    cur.execute(
-                        """
-                        INSERT INTO results (exam_id, student_id, class_subject_id, marks_obtained, max_marks)
-                        VALUES (%s, %s, %s, %s, %s)
-                        """,
-                        (exam_id, entry.student_id, payload.class_subject_id, entry.marks_obtained, effective_max),
-                    )
+                cur.execute(
+                    """
+                    INSERT INTO results
+                        (
+                            exam_id,
+                            student_id,
+                            class_subject_id,
+                            marks_obtained,
+                            max_marks
+                        )
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON DUPLICATE KEY UPDATE
+                        marks_obtained = VALUES(marks_obtained),
+                        max_marks = VALUES(max_marks)
+                    """,
+                    (
+                        exam_id,
+                        entry.student_id,
+                        payload.class_subject_id,
+                        entry.marks_obtained,
+                        effective_max,
+                    ),
+                )
 
             conn.commit()
             return {
