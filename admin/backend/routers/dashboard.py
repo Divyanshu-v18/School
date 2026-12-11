@@ -40,9 +40,8 @@ def _build_attendance_stats(att_rows):
 def get_dashboard_stats():
     """Retrieve aggregated counts, metrics, and recent activity for the dashboard."""
     try:
-        with db_cursor(dictionary=True) as (cur_s, _):
+        with db_cursor(dictionary=True, autocommit=False) as (cur_s, connection):
             cur_s.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            cur_s.execute("SET TRANSACTION READ ONLY")
             cur_s.execute("START TRANSACTION WITH CONSISTENT SNAPSHOT")
             cur_s.execute(
                 "SELECT COUNT(*) AS total_students FROM student_details"
@@ -140,6 +139,8 @@ def get_dashboard_stats():
             from routers.fees import fee_overview_from_cursor, _default_academic_year
             fee_year = _default_academic_year()
             fee_summary = fee_overview_from_cursor(cur_s, fee_year)["summary"]
+            # End the read snapshot without persisting any unintended writes.
+            connection.rollback()
         return {
             "fee_academic_year":fee_year, "fee_summary":fee_summary,
             "total_students": total_students,
