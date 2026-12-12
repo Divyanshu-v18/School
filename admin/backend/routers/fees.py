@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from services.academic_session import checked_year
 from services import fee_ledger as ledger
 from services.fee_audit import append as _log_fee_audit, clocks
 from models.fee import AdvanceAdjustment, FeeHeadEdit
@@ -24,12 +25,6 @@ FREQUENCIES = {"monthly", "quarterly", "half_yearly", "yearly", "one_time"}
 def _today() -> date:
     """Today's date in India (the server itself may run in UTC)."""
     return datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
-
-
-def _default_academic_year() -> str:
-    today = _today()
-    start = today.year if today.month >= 4 else today.year - 1
-    return f"{start}-{start + 1}"
 
 
 def _clean_class(value: str) -> str:
@@ -64,16 +59,16 @@ def _save_fee_heads(cursor, academic_year: str, heads: list[dict]) -> None:
 
 
 @router.get("/fees/heads")
-def list_fee_heads(academic_year: str = Query(default_factory=_default_academic_year)):
-    academic_year = _valid_year(academic_year)
+def list_fee_heads(academic_year: str | None = None):
     with db_cursor(dictionary=True) as (cursor, _):
+        academic_year = checked_year(cursor, academic_year)
         return [head for head in _get_fee_heads(cursor, academic_year) if head.get("is_active", True)]
 
 
 @router.post("/fees/heads")
-def create_fee_head(data: FeeHeadIn, request: Request, academic_year: str = Query(default_factory=_default_academic_year)):
-    academic_year = _valid_year(academic_year)
+def create_fee_head(data: FeeHeadIn, request: Request, academic_year: str | None = None):
     with db_cursor(dictionary=True) as (cursor, _):
+        academic_year = checked_year(cursor, academic_year, request=request, writing=True)
         heads = initialize_heads(cursor, academic_year)
         if any(head.get("name", "").lower() == data.name.lower() for head in heads):
             raise HTTPException(status_code=400, detail="A fee head with this name already exists.")
@@ -87,9 +82,9 @@ def create_fee_head(data: FeeHeadIn, request: Request, academic_year: str = Quer
 
 
 @router.put("/fees/heads/{head_id}")
-def update_fee_head(head_id: int, data: FeeHeadEdit, request: Request, academic_year: str = Query(default_factory=_default_academic_year)):
-    academic_year = _valid_year(academic_year)
+def update_fee_head(head_id: int, data: FeeHeadEdit, request: Request, academic_year: str | None = None):
     with db_cursor(dictionary=True) as (cursor, _):
+        academic_year = checked_year(cursor, academic_year, request=request, writing=True)
         heads = initialize_heads(cursor, academic_year)
         target = next((head for head in heads if int(head.get("head_id", 0)) == head_id and head.get("is_active", True)), None)
         if not target:
@@ -118,9 +113,7 @@ def update_fee_head(head_id: int, data: FeeHeadEdit, request: Request, academic_
 
 
 @router.delete("/fees/heads/{head_id}")
-def delete_fee_head(head_id: int, academic_year: str = Query(default_factory=_default_academic_year), request: Request = None):
-    academic_year = _valid_year(academic_year)
-    start_year = int(academic_year[:4])
+def delete_fee_head(head_id: int, academic_year: str | None = None, request: Request = None):
 
     user = getattr(request.state, "user", None) if request and hasattr(request, "state") else None
     if user and user.get("role") != "admin":
@@ -128,6 +121,8 @@ def delete_fee_head(head_id: int, academic_year: str = Query(default_factory=_de
     actor = user.get("username") or "admin" if user else "admin"
 
     with db_cursor(dictionary=True, autocommit=False) as (cursor, connection):
+        academic_year = checked_year(cursor, academic_year, request=request, writing=True)
+        start_year = int(academic_year[:4])
         heads = initialize_heads(cursor, academic_year)
         target = next((head for head in heads if int(head.get("head_id", 0)) == head_id and head.get("is_active", True)), None)
         if not target:
@@ -174,10 +169,10 @@ def delete_fee_head(head_id: int, academic_year: str = Query(default_factory=_de
 
 
 @router.get("/fees/structures")
-def list_fee_structures(academic_year: str = Query(default_factory=_default_academic_year)):
+def list_fee_structures(academic_year: str | None = None):
     try:
-        academic_year = _valid_year(academic_year)
         with db_cursor(dictionary=True) as (cursor, _):
+            academic_year = checked_year(cursor, academic_year)
             heads = _get_fee_heads(cursor, academic_year)
             head_by_name = {head.get("name", "").lower(): head for head in heads if head.get("is_active", True) and head.get("system_code") != "ADVANCE_PAYMENT"}
             cursor.execute(
@@ -208,6 +203,7 @@ def list_fee_structures(academic_year: str = Query(default_factory=_default_acad
 def save_fee_structures(data: FeeStructureBulk, request: Request):
     FeeOverviewQuery(academic_year=data.academic_year)
     with db_cursor(dictionary=True, autocommit=False) as (cursor, connection):
+        checked_year(cursor, data.academic_year, request=request, writing=True)
         heads = {
             int(head.get("head_id", 0)): head
             for head in _get_fee_heads(cursor, data.academic_year)
@@ -340,9 +336,10 @@ def _totals(states):
 
 @router.get("/fees/overview")
 def get_fee_overview(
-    academic_year: str = Query(default_factory=_default_academic_year),
+    academic_year: str | None = None,
 ):
     with db_cursor(dictionary=True) as (cur, _):
+        academic_year = checked_year(cur, academic_year)
         return fee_overview_from_cursor(cur, academic_year)
 
 
@@ -371,9 +368,10 @@ def fee_overview_from_cursor(cur, academic_year):
 
 @router.get("/fees/payment-records")
 def get_class_payment_records(
-    academic_year: str = Query(default_factory=_default_academic_year),
+    academic_year: str | None = None,
 ):
     with db_cursor(dictionary=True) as (cur, _):
+        academic_year = checked_year(cur, academic_year)
         states = _school(cur, _valid_year(academic_year))
         cur.execute("SELECT name,display_name FROM classes ORDER BY sort_order,id")
         classes = []
@@ -400,10 +398,11 @@ def get_class_payment_records(
 @router.get("/fees/class-students")
 @router.get("/fees/all-students")
 def get_class_student_fees(
-    academic_year: str = Query(default_factory=_default_academic_year),
+    academic_year: str | None = None,
     class_key: str | None = None,
 ):
     with db_cursor(dictionary=True) as (cur, _):
+        academic_year = checked_year(cur, academic_year)
         states = _school(cur, _valid_year(academic_year), class_key)
     return dict(
         academic_year=academic_year,
@@ -417,10 +416,11 @@ def get_class_student_fees(
 @router.get("/fees/student-payments")
 def get_student_payment_history(
     student_id: int = Query(gt=0),
-    academic_year: str = Query(default_factory=_default_academic_year),
+    academic_year: str | None = None,
     request: Request = None,
 ):
     with db_cursor(dictionary=True) as (cur, _):
+        academic_year = checked_year(cur, academic_year)
         state = _ledger(cur, student_id, _valid_year(academic_year))
         events={}
         if state["payments"]:
@@ -466,8 +466,9 @@ def get_student_payment_history(
 
 
 @router.get("/fees/advances")
-def list_advances(academic_year: str = Query(default_factory=_default_academic_year)):
+def list_advances(academic_year: str | None = None):
     with db_cursor(dictionary=True) as (cur, _):
+        academic_year = checked_year(cur, academic_year)
         states = _school(cur, _valid_year(academic_year))
     rows = []
     for s in states:
@@ -516,6 +517,7 @@ def preview_adjustment(data: AdvanceAdjustment, request: Request):
     if request.state.user["role"] != "admin":
         raise HTTPException(403, "Administrator required.")
     with db_cursor(dictionary=True) as (cur, _):
+        checked_year(cur, data.academic_year, request=request, writing=True)
         state = _ledger(cur, data.student_id, _valid_year(data.academic_year))
         credit = sum(
             state["balances"][p["payment_id"]]
@@ -550,6 +552,7 @@ def preview_adjustment(data: AdvanceAdjustment, request: Request):
             )
         return dict(
             before_credit=credit,
+            session_revision=request.headers["X-Academic-Session-Revision"],
             after_credit=credit - data.amount,
             before_due=due,
             after_due=due - data.amount,
@@ -563,6 +566,9 @@ def adjust_advance(data: AdvanceAdjustment, request: Request):
     if data.source_head == data.destination_head:
         raise HTTPException(422, "Choose a different destination.")
     with db_cursor(dictionary=True) as (cur, _):
+        checked_year(cur, data.academic_year, request=request, writing=True)
+        if data.preview_revision != request.headers["X-Academic-Session-Revision"]:
+            raise HTTPException(409, {"code": "academic_session_conflict"})
         ledger.lock_student(cur, data.student_id)
         state = _ledger(cur, data.student_id, _valid_year(data.academic_year))
         existing = [
@@ -823,6 +829,7 @@ def update_student_fee_payment(data: FeePaymentUpdate, request: Request = None):
     if day > _today():
         raise HTTPException(422, "Future collection date is invalid.")
     def _collect_tx(cur, _conn):
+        checked_year(cur, data.academic_year, request=request, writing=True)
         ledger.lock_student(cur, data.student_id)
         fingerprint = _collection_fingerprint(data)
         prior = _collection_receipt(cur, data.idempotency_key, fingerprint)
@@ -1003,6 +1010,7 @@ def update_fine_waiver(data: FineWaiverUpdate, request: Request = None):
 
     try:
         with db_cursor(dictionary=True, autocommit=False) as (cursor, connection):
+            checked_year(cursor, data.academic_year, request=request, writing=True)
             ledger.lock_student(cursor,data.student_id)
             class_key = _student_class(cursor, data.student_id)
             fee_type = "*"

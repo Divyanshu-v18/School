@@ -82,11 +82,6 @@ def get_dashboard_stats():
             )
             upcoming_exams = cur_a.fetchone()["upcoming_exams"]
 
-            cur_a.execute(
-                "SELECT COALESCE(SUM(amount_paid), 0) AS total_fees_collected "
-                "FROM fee_payments WHERE status IN ('Paid', 'Partial') AND amount_paid > 0"
-            )
-            total_fees = cur_a.fetchone()["total_fees_collected"]
 
             cur_a.execute(
                 """
@@ -136,20 +131,22 @@ def get_dashboard_stats():
             )
             upcoming_events = cur_a.fetchall()
 
-            from routers.fees import fee_overview_from_cursor, _default_academic_year
-            fee_year = _default_academic_year()
+            from services.academic_session import resolve
+            from routers.fees import fee_overview_from_cursor
+            session = resolve(cur_s)
+            fee_year = session["academic_year"]
             fee_summary = fee_overview_from_cursor(cur_s, fee_year)["summary"]
             # End the read snapshot without persisting any unintended writes.
             connection.rollback()
         return {
-            "fee_academic_year":fee_year, "fee_summary":fee_summary,
+            **session, "fee_academic_year":fee_year, "fee_summary":fee_summary,
             "total_students": total_students,
             "total_teachers": total_teachers,
             "total_classes": total_classes,
             "attendance_today": attendance_stats,
             "active_notices": active_notices,
             "upcoming_exams": upcoming_exams,
-            "total_fees_collected": float(total_fees),
+            "total_fees_collected": float(fee_summary["collected"]),
             "recent_notices": recent_notices,
             "upcoming_events": upcoming_events,
         }

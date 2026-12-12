@@ -40,6 +40,7 @@ async function loadModule(script, search, fetcher) {
         addEventListener(type, callback) { if (type === 'DOMContentLoaded') callback(); },
     };
     const window = {
+        schoolSession: {current:{academic_year:"2026-2027"},check:async () => ({academic_year:"2026-2027"})},
         authenticatedFetch: fetcher,
         location: { search, pathname: `/html/${script.replace('.js', '.html')}`, origin: 'http://localhost', href: `http://localhost/html/${script.replace('.js', '.html')}${search}` },
         addEventListener() {}, print() {},

@@ -26,7 +26,7 @@ import routers.subjects as subjects_router  # noqa: E402
 from main import app  # noqa: E402
 
 
-admin_request = Request({"type": "http", "state": {"user": {"id": 1, "role": "admin"}}})
+admin_request = Request({"type": "http", "headers":[(b"x-academic-session-revision",b"0")], "state": {"user": {"id": 1, "role": "admin"}}})
 
 
 def _normalize_sqlite_params(params):
@@ -54,7 +54,7 @@ class _SQLiteCursorWrapper:
         self.rowcount = 0
 
     def execute(self, sql: str, params=()):
-        q = sql.replace("%s", "?")
+        q = sql.replace("%s", "?").replace(" FOR UPDATE", "")
 
         # Translate the MySQL exam-results upsert into SQLite syntax.
         if (
@@ -126,6 +126,8 @@ def test_db(monkeypatch):
 
         CREATE TABLE staff_employees (teacher_id INTEGER UNIQUE, category TEXT);
         INSERT INTO staff_employees VALUES (1,'teaching');
+        CREATE TABLE school_settings(setting_key TEXT PRIMARY KEY, setting_value TEXT);
+        INSERT INTO school_settings(setting_key,setting_value) VALUES ('academic_year','2026-2027');
         CREATE TABLE subjects (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
@@ -258,7 +260,7 @@ def test_marks_require_class_membership_before_any_write(test_db):
         name="Art", assignments=[SubjectClassAssignment(class_id=3)]
     ))
     cs = subjects_router.get_class_subjects(3, request=admin_request)[0]["id"]
-    exam = exams_router.create_exam(ExamCreate(name="QA", class_ids=[3], default_max_marks=40))["id"]
+    exam = exams_router.create_exam(ExamCreate(name="QA", class_ids=[3], default_max_marks=40), request=admin_request)["id"]
     test_db.execute("UPDATE student_personal_details SET class='9' WHERE student_id=102")
     test_db.commit()
     for sid in (102, 999):
@@ -353,7 +355,7 @@ def test_subjects_lifecycle_and_exams_integration(test_db):
             default_max_marks=100,
             class_ids=[2, 3],
         )
-    )
+    , request=admin_request)
     exam_id = exam_res["id"]
     assert exam_res["classes_count"] == 2
     assert exam_res["subjects_count"] == 2
@@ -369,7 +371,7 @@ def test_subjects_lifecycle_and_exams_integration(test_db):
     assert ecs10["subject_name"] == "Advanced Mathematics"
 
     # Override max_marks on one exam_class_subject and enter batch results
-    exams_router.update_exam_class_subject(ecs10["id"], ExamClassSubjectUpdate(max_marks=80, is_active=True))
+    exams_router.update_exam_class_subject(ecs10["id"], ExamClassSubjectUpdate(max_marks=80, is_active=True), request=admin_request)
 
     sheet = exams_router.get_exam_result_sheet(exam_id, class_id=3, class_subject_id=cs10_id, request=admin_request)
     assert sheet["max_marks"] == 80
@@ -428,16 +430,16 @@ def test_subjects_lifecycle_and_exams_integration(test_db):
 
     # 6b. Untick one subject (is_active=False) -> blocked for result entry; add Class 8 (id=1) later
     ecs9 = next(r for r in ecs_rows if r["class_id"] == 2)
-    exams_router.update_exam_class_subject(ecs9["id"], ExamClassSubjectUpdate(max_marks=None, is_active=False))
+    exams_router.update_exam_class_subject(ecs9["id"], ExamClassSubjectUpdate(max_marks=None, is_active=False), request=admin_request)
     with pytest.raises(HTTPException) as inactive_exc:
         exams_router.get_exam_result_sheet(exam_id, class_id=2, class_subject_id=ecs9["class_subject_id"], request=admin_request)
     assert inactive_exc.value.status_code == 400
-    add_cls_res = exams_router.add_exam_classes(exam_id, ExamAddClasses(class_ids=[1]))
+    add_cls_res = exams_router.add_exam_classes(exam_id, ExamAddClasses(class_ids=[1]), request=admin_request)
     assert add_cls_res["added_classes"] == 1
     assert add_cls_res["subjects_created"] == 1
 
     # 6c. Duplicate exam -> copies exam, classes, and subject settings (max_marks & is_active)
-    dup_res = exams_router.duplicate_exam(exam_id, ExamDuplicate(name="Final Term"))
+    dup_res = exams_router.duplicate_exam(exam_id, ExamDuplicate(name="Final Term"), request=admin_request)
     dup_id = dup_res["id"]
     assert dup_res["name"] == "Final Term"
     assert dup_res["classes_count"] == 3
@@ -602,7 +604,7 @@ def test_subject_rename_preserves_scored_exam_assignment(test_db):
         name="Physics", assignments=[SubjectClassAssignment(class_id=3, teacher_id=1)]
     ))
     assignment_id = subjects_router.get_class_subjects(3, request=admin_request)[0]["id"]
-    exam_id = exams_router.create_exam(ExamCreate(name="Term", class_ids=[3]))["id"]
+    exam_id = exams_router.create_exam(ExamCreate(name="Term", class_ids=[3]), request=admin_request)["id"]
     exams_router.upsert_exam_results_batch(exam_id, ResultBatchUpsert(
         class_subject_id=assignment_id, entries=[{"student_id": 101, "marks_obtained": 72}]
     ), request=admin_request)

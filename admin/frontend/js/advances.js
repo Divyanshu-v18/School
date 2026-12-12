@@ -40,7 +40,7 @@
                         const preview=await api("/fees/advance-adjustments/preview",options);
                         if (!confirm("Available advance "+money(preview.before_credit)+" → "+money(preview.after_credit)+"\nDestination outstanding "+money(preview.before_due)+" → "+money(preview.after_due)+"\nConfirm adjustment?")) return;
                         submit.disabled=true;
-                        await api("/fees/advance-adjustments",options);
+                        await api("/fees/advance-adjustments",{...options,body:JSON.stringify({...payload,preview_revision:preview.session_revision})});
                         dialog.close();window.loadAdvances(year);
                     } catch (e) {submit.disabled=false;add(box,"p",e.message);}
                 };

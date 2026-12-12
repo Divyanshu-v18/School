@@ -128,11 +128,11 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
             if (elFees) {
-                const totalFees = Number(data.total_fees_collected ?? 0);
+                const totalFees = data.total_fees_collected == null ? NaN : Number(data.total_fees_collected);
 
                 elFees.textContent = Number.isFinite(totalFees)
                     ? "₹" + totalFees.toLocaleString("en-IN")
-                    : "₹0";
+                    : "—";
             }
 
             if (data.fee_summary) document.getElementById("dashboardFeeYear").textContent = data.fee_academic_year + " · Outstanding ₹" + Number(data.fee_summary.outstanding).toLocaleString("en-IN") + " · Advance ₹" + Number(data.fee_summary.advance_balance).toLocaleString("en-IN");

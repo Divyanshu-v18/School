@@ -401,10 +401,7 @@ document.addEventListener("DOMContentLoaded", () => {
        TAB 3: SALARY
        -------------------------------------------------------------------------- */
     function salaryAcademicYear() {
-        const now = new Date();
-        const fallbackStart = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-        const saved = localStorage.getItem("school_academic_year") || "";
-        return /^\d{4}-\d{4}$/.test(saved) ? saved : `${fallbackStart}-${fallbackStart + 1}`;
+        return window.schoolSession.current?.academic_year || "";
     }
 
     function salaryPeriods(year) {

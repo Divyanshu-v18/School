@@ -1,6 +1,8 @@
 /* Dedicated Salary > Staff detail page. */
-(() => {
+(async () => {
     "use strict";
+    let session;
+    try { session = await window.schoolSession.check(); } catch { return; }
     const $ = id => document.getElementById(id);
     const params = new URLSearchParams(window.location.search);
     const staffKey = params.get("staff_key") || "";
@@ -47,10 +49,7 @@
     function status(text) { return node("span", `sal-badge ${String(text || "").toLowerCase().replace(/\s+/g, "-")}`, text || "—"); }
 
     function academicYear() {
-        const now = new Date();
-        const defaultStart = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-        const requested = params.get("academic_year") || localStorage.getItem("school_academic_year") || "";
-        return /^\d{4}-\d{4}$/.test(requested) ? requested : `${defaultStart}-${defaultStart + 1}`;
+        return window.schoolSession.current?.academic_year || "";
     }
     function salaryMonths(year) {
         const start = Number(year.slice(0, 4));
@@ -96,7 +95,7 @@
             row.appendChild(node("td", "", payment ? showDate(payment.payment_date) : "—"));
             row.appendChild(node("td", "", payment?.payment_mode || "—"));
             const action = document.createElement("td");
-            if (configured) {
+            if (configured && item.status !== "Upcoming") {
                 const button = node("button", "view-students-btn", payment ? "Update" : "Pay");
                 button.type = "button"; button.addEventListener("click", () => openPayDialog(item)); action.appendChild(button);
             } else action.textContent = "—";

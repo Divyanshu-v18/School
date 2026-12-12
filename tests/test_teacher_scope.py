@@ -14,7 +14,7 @@ from routers import attendance, exams, students, class_settings, teachers, timet
 def school(test_db, monkeypatch):
     db = test_db
     db.executescript("""
-        CREATE TABLE school_settings(setting_key TEXT PRIMARY KEY, setting_value TEXT);
+        CREATE TABLE IF NOT EXISTS school_settings(setting_key TEXT PRIMARY KEY, setting_value TEXT);
         INSERT INTO school_settings VALUES ('teacher_scope_41',
             '{"teacher_id":1,"assignments":[[12,7],[13,8],[12,9]]}');
         CREATE TABLE class_sections(id INTEGER PRIMARY KEY, class_id INTEGER, section TEXT);
@@ -23,7 +23,7 @@ def school(test_db, monkeypatch):
             (1,'Math','math','M'),(2,'History','history','H');
         INSERT INTO teacher_details VALUES (2,'Second teacher');
         INSERT INTO class_subjects(id,class_id,subject_id,teacher_id) VALUES (12,3,1,1),(13,3,2,2);
-        INSERT INTO exams(id,name) VALUES (4,'Term');
+        INSERT INTO exams(id,name,academic_year) VALUES (4,'Term','2026-2027');
         INSERT INTO exam_classes(exam_id,class_id) VALUES (4,3);
         INSERT INTO exam_class_subjects(exam_id,class_subject_id) VALUES (4,12),(4,13);
         UPDATE student_personal_details SET section='B' WHERE student_id=102;

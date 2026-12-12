@@ -60,6 +60,7 @@ function page(script, fetcher, pathname = script.replace('.js', '.html')) {
         authenticatedFetch: fetcher, getClassSettings: async () => [], getAdminSession: () => JSON.parse(sessionStorage.getItem('abc_school_session')),
         loadAdvances: () => {}, addEventListener(type, callback) { (windowListeners[type] ||= []).push(callback); },
         async fire(type) { for (const callback of windowListeners[type] || []) callback({}); await new Promise(resolve => setTimeout(resolve, 180)); await settle(); } };
+    window.schoolSession = {current:{academic_year:"2026-2027",session_revision:"fixture"},check:async () => window.schoolSession.current,label:() => "2026-27"};
     const context = vm.createContext({ window, document, sessionStorage, localStorage, authenticatedFetch: fetcher, URLSearchParams, URL, Headers, AbortSignal,
         console: { error() {}, warn() {}, log() {} }, alert: message => alerts.push(String(message)), confirm: () => true,
         setTimeout, clearTimeout, Date, Number, String, Object, Array, Math, JSON, Promise, encodeURIComponent });
@@ -124,7 +125,7 @@ test('Fees show real zero on success and unavailable on failed financial reads',
     await settle();
     assert.equal(app.ids('totalCollected').textContent, '₹0');
     fail = true;
-    await app.ids('overviewAcademicYear').fire('change'); await settle();
+    await app.ids('tabOverview').click(); await settle();
     assert.equal(app.ids('totalCollected').textContent, '—');
     assert.equal(app.ids('overviewError').hidden, false);
     await app.ids('tabPayments').click(); await settle();
@@ -143,7 +144,7 @@ test('Salary overview distinguishes real zero from failed data', async () => {
     });
     await settle(); assert.equal(app.ids('ovPaid').textContent, '₹0');
     fail = true;
-    await app.ids('academicYear').fire('change'); await settle();
+    await app.ids('tabOverview').click(); await settle();
     assert.equal(app.ids('ovPaid').textContent, '—');
     assert.equal(app.ids('pageError').hidden, false);
 });

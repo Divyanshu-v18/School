@@ -18,7 +18,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const DEFAULTS = {
         school_name: "Sunrise International Academy",
         principal_name: "Dr. Rajesh Sharma",
-        academic_year: "2026-2027",
         school_email: "admin@sunriseacademy.edu",
         school_phone: "+91 98765 43210",
         school_address: "123 Education Lane, Knowledge Park, City",
@@ -49,7 +48,26 @@ document.addEventListener("DOMContentLoaded", () => {
         return data;
     }
 
+    let initialFields = {};
+    let loadedYear = "", revision;
+    async function loadYear() {
+        revision = undefined;
+        try {
+            const value = await window.schoolSession.fetchSession();
+            loadedYear = value.academic_year;
+            revision = value.session_revision;
+            elAcademicYear.value = loadedYear;
+        } catch (error) {
+            if (error.name !== "AcademicSessionUnconfigured") throw error;
+            const settings = await readResponse(await authenticatedFetch("/settings"), "Could not verify session configuration.");
+            loadedYear = settings.academic_year ?? "";
+            revision = settings.academic_session_revision ?? "0";
+            elAcademicYear.value = loadedYear;
+            window.schoolSession.notice("Choose an academic session explicitly, then save Settings.");
+        }
+    }
     async function loadSettings() {
+        saveBtn.disabled = true;
         try {
             const res = await authenticatedFetch(
                 `${window.API_BASE_URL}/settings`
@@ -65,9 +83,6 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             if (elPrincipal) {
                 elPrincipal.value = data.principal_name ?? DEFAULTS.principal_name;
-            }
-            if (elAcademicYear) {
-                elAcademicYear.value = data.academic_year ?? DEFAULTS.academic_year;
             }
             if (elEmail) {
                 elEmail.value = data.school_email ?? DEFAULTS.school_email;
@@ -87,6 +102,9 @@ document.addEventListener("DOMContentLoaded", () => {
             if (elCutoff) {
                 elCutoff.value = data.cutoff_time ?? DEFAULTS.cutoff_time;
             }
+            await loadYear();
+            initialFields = formValues();
+            saveBtn.disabled = false;
         } catch (err) {
             console.error("Error loading settings:", err);
             alert(
@@ -95,12 +113,8 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    async function saveSettings(event) {
-        event.preventDefault();
-
-        if (saveBtn?.disabled) return;
-
-        const payload = {
+    function formValues() {
+        return {
             school_name: elSchoolName?.value.trim() || "",
             principal_name: elPrincipal?.value.trim() || "",
             academic_year: elAcademicYear?.value.trim() || "",
@@ -111,9 +125,17 @@ document.addEventListener("DOMContentLoaded", () => {
             currency: elCurrency?.value.trim() || DEFAULTS.currency,
             cutoff_time: elCutoff?.value || DEFAULTS.cutoff_time
         };
+    }
+
+    async function saveSettings(event) {
+        event.preventDefault();
+
+        if (saveBtn?.disabled) return;
+
+        const payload = formValues();
 
         if (!payload.school_name || !payload.principal_name ||
-            !payload.academic_year || !payload.school_address) {
+            !payload.school_address) {
             alert("Please complete the school name, principal, academic year, and address.");
             return;
         }
@@ -133,6 +155,20 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         const previousText = saveBtn?.textContent || "Save Changes";
+        const submittedFields = {...payload};
+        const changing = payload.academic_year !== loadedYear;
+        if (!changing) delete payload.academic_year;
+        else if (!/^\d{4}-\d{4}$/.test(payload.academic_year) ||
+            Number(payload.academic_year.slice(5)) !== Number(payload.academic_year.slice(0,4))+1) {
+            alert("Enter consecutive academic years, for example 2026-2027.");
+            return;
+        }
+
+        if (changing) {
+            for (const key of Object.keys(payload)) {
+                if (key !== "academic_year" && payload[key] === initialFields[key]) delete payload[key];
+            }
+        }
 
         try {
             if (saveBtn) {
@@ -144,19 +180,30 @@ document.addEventListener("DOMContentLoaded", () => {
                 `${window.API_BASE_URL}/settings`,
                 {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
+                    headers: { "Content-Type": "application/json", ...(changing ? {"X-Academic-Session-Revision":revision} : {}) },
                     body: JSON.stringify(payload)
                 }
             );
 
+            if (res.status === 409 && (await res.clone().json()).detail?.code === "academic_session_conflict") {
+                await loadYear();
+                alert("Another administrator changed the session. Review its refreshed value. Your other entries are still in the form.");
+                return;
+            }
             await readResponse(res, "Failed to save settings.");
+            initialFields = submittedFields;
+            if (changing) {
+                window.schoolSession.announce();
+                await loadYear();
+                document.getElementById("academicSessionNotice")?.remove();
+            }
             alert("School and system settings updated successfully!");
         } catch (err) {
             console.error("Error saving settings:", err);
             alert("Could not save settings: " + err.message);
         } finally {
             if (saveBtn) {
-                saveBtn.disabled = false;
+                saveBtn.disabled = revision === undefined;
                 saveBtn.textContent = previousText;
             }
         }

@@ -1,4 +1,7 @@
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
+    const isAdmin = window.getAdminSession()?.user?.role === "admin";
+    let session;
+    if (isAdmin) { try { session = await window.schoolSession.check(); } catch { return; } }
     let allExams = [];
     let allClasses = [];
     let editingExam = null;
@@ -63,6 +66,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const repTableBody = document.getElementById("repTableBody");
 
     let currentResultSheet = null;
+    let resultLoadVersion = 0;
     let scheduleSaving = false;
     let resultSaving = false;
 
@@ -292,6 +296,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (examModalTitle) examModalTitle.textContent = "Create Exam";
         if (examSubmitBtn) examSubmitBtn.textContent = "Save Exam";
         if (scheduleForm) scheduleForm.reset();
+        if (session) document.getElementById("examAcademicYear").value = window.schoolSession.label(session.academic_year);
         const maxInput = document.getElementById("examDefaultMaxMarks");
         if (maxInput) maxInput.value = "100";
         renderClassCheckboxes([]);
@@ -332,7 +337,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const payload = {
                 name: document.getElementById("examName").value.trim(),
                 term: document.getElementById("examTerm").value.trim() || null,
-                academic_year: document.getElementById("examAcademicYear").value.trim() || null,
+                academic_year: session?.academic_year || null,
                 start_date: document.getElementById("examStartDate").value || null,
                 end_date: document.getElementById("examEndDate").value || null,
                 default_max_marks: defaultMax,
@@ -628,6 +633,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function onResultExamChange() {
+        resultLoadVersion++;
         currentResultSheet = null;
         if (resultCsvBar) resultCsvBar.style.display = "none";
         if (saveResultBatchBtn) saveResultBatchBtn.disabled = true;
@@ -670,6 +676,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function onResultClassChange() {
+        const version = ++resultLoadVersion;
+        if (resSubjectSelect) {
+            resSubjectSelect.replaceChildren();
+            resSubjectSelect.disabled = true;
+        }
         currentResultSheet = null;
         if (resultCsvBar) resultCsvBar.style.display = "none";
         if (saveResultBatchBtn) saveResultBatchBtn.disabled = true;
@@ -692,6 +703,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 `${window.API_BASE_URL}/exams/${examId}/class-subjects?class_id=${classId}`
             );
             const activeSubjects = res.ok ? await res.json() : [];
+            if (version !== resultLoadVersion) return;
             if (resSubjectSelect) {
                 const placeholder = document.createElement("option");
                 placeholder.value = "";
@@ -709,12 +721,17 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             showTableMessage(resultsTableBody, 5, "Select an active subject to load students.");
         } catch (err) {
+            if (version !== resultLoadVersion) return;
             console.error("Failed to load active subjects:", err);
             showTableMessage(resultsTableBody, 5, "Error loading active subjects.");
         }
     }
 
     async function loadResultSheet() {
+        const version = ++resultLoadVersion;
+        currentResultSheet = null;
+        if (saveResultBatchBtn) saveResultBatchBtn.disabled = true;
+        if (resultCsvBar) resultCsvBar.style.display = "none";
         const examId = Number(resExamSelect?.value);
         const classId = Number(resClassSelect?.value);
         const classSubjectId = Number(resSubjectSelect?.value);
@@ -736,6 +753,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 throw new Error(errData?.detail || "Failed to load result sheet");
             }
             const sheet = await res.json();
+            if (version !== resultLoadVersion) return;
             currentResultSheet = sheet;
 
             if (resultSheetMaxBadge) resultSheetMaxBadge.textContent = `Max Marks: ${sheet.max_marks}`;
@@ -789,6 +807,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             if (saveResultBatchBtn) saveResultBatchBtn.disabled = false;
         } catch (err) {
+            if (version !== resultLoadVersion) return;
             console.error("Error loading result sheet:", err);
             showTableMessage(resultsTableBody, 5, err.message || "Error loading students.");
         }
@@ -832,6 +851,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 return;
             }
 
+            const submittedVersion = resultLoadVersion;
             resultSaving = true;
             const label = saveResultBatchBtn.textContent;
             saveResultBatchBtn.disabled = true;
@@ -855,6 +875,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
                 const data = await res.json();
                 saved = true;
+                if (submittedVersion !== resultLoadVersion) return;
                 if (resultEntryFeedback) {
                     resultEntryFeedback.textContent = `Saved ${data.saved_count} mark(s) (Max Marks: ${data.max_marks}).`;
                 }
@@ -863,7 +884,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 alert("Error saving marks: " + err.message);
             } finally {
                 resultSaving = false;
-                if (!saved) saveResultBatchBtn.disabled = false;
+                if (!saved && submittedVersion === resultLoadVersion) saveResultBatchBtn.disabled = false;
                 saveResultBatchBtn.textContent = label;
             }
         });

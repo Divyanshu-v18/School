@@ -1,10 +1,12 @@
 /* Student list (with fee totals) and per-student payment history,
    opened from Fees > Payment Records > View Students. */
-(() => {
+(async () => {
     "use strict";
+    let session;
+    try { session = await window.schoolSession.check(); } catch { return; }
     const params = new URLSearchParams(window.location.search);
     const classKey = String(params.get("class") || "").trim().toUpperCase();
-    const academicYear = String(params.get("academic_year") || "").trim();
+    const academicYear = session.academic_year;
     const yearQuery = academicYear ? `&academic_year=${encodeURIComponent(academicYear)}` : "";
     const openStudentId = String(params.get("student_id") || "").trim();
     const fromStudentsTab = params.get("from") === "students";
@@ -57,7 +59,6 @@
         button.classList.toggle("active", isActive);
         if (isActive) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current");
         button.addEventListener("click", () => {
-            if (academicYear) localStorage.setItem("school_academic_year", academicYear);
             window.location.href = `fees.html?tab=${encodeURIComponent(button.dataset.tab)}`;
         });
     });
@@ -69,7 +70,6 @@
             return;
         }
         if (fromStudentsTab) {  // opened from Fees > Students: go back to that tab
-            if (academicYear) localStorage.setItem("school_academic_year", academicYear);
             window.location.href = "fees.html?tab=students";
             return;
         }
@@ -367,8 +367,13 @@
         let saved = false;
         try {
             const key = storageKey();
-            const body = pendingCollection() || buildRequest();
-            sessionStorage.setItem(key, JSON.stringify(body));
+            const draft = pendingCollection();
+            if (draft && draft.draft_revision !== session.session_revision) {
+                field("resolveCollection").hidden = false;
+                throw new Error("This payment draft belongs to an earlier session. Check its receipt history before clearing it.");
+            }
+            const {draft_revision, ...body} = draft || {...buildRequest(), draft_revision:session.session_revision};
+            sessionStorage.setItem(key, JSON.stringify({...body,draft_revision}));
             saved = true;
             const response = await window.authenticatedFetch("/fees/student-payments", {
                 method: "PUT", headers: { "Content-Type": "application/json" },

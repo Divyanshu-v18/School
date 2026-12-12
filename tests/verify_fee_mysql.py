@@ -72,6 +72,19 @@ def run(socket):
                 username=username, password=password, role="admin"
             ),
         )
+        key = "X-Academic-Session-Revision"
+        assert client.get("/settings/academic-session").status_code == 409
+        def initialize():
+            return client.post("/settings", json={"academic_year": year}, headers={key:"0"}).status_code
+        with ThreadPoolExecutor(2) as pool:
+            assert sorted(pool.map(lambda _: initialize(), range(2))) == [200, 409]
+        original = request("GET", "/settings/academic-session")["session_revision"]
+        client.headers[key] = original
+        request("POST", "/settings", {"academic_year":"2025-2026"})
+        client.headers[key] = request("GET", "/settings/academic-session")["session_revision"]
+        request("POST", "/settings", {"academic_year":year})
+        assert client.post("/settings",json={"academic_year":year},headers={key:original}).status_code == 409
+        client.headers[key] = request("GET", "/settings/academic-session")["session_revision"]
         request("POST", "/settings/classes", dict(name="8", sections=["A"]))
 
         def admit(i):
@@ -199,6 +212,8 @@ def run(socket):
             reason="Synthetic transfer",
             request_key="adjust-once",
         )
+        preview = request("POST", "/fees/advance-adjustments/preview", adjustment)
+        adjustment["preview_revision"] = preview["session_revision"]
         with ThreadPoolExecutor(2) as pool:
             list(
                 pool.map(
@@ -241,6 +256,8 @@ def run(socket):
             assert cur.fetchone() == (count_before + 1, cash_before + Decimal("1.01"))
         from fee_audit_mysql_checks import verify
         verify(client, database, b, year)
+        from academic_session_mysql_checks import verify_sessions
+        verify_sessions(client, database, year)
     print(f"MySQL reconciliation assertions passed in {name}.")
 
 

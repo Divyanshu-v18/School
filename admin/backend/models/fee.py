@@ -76,6 +76,7 @@ class FineWaiverUpdate(SafeFormModel):
     reason: Optional[str] = Field(default=None, max_length=255)
 
 class AdvanceAdjustment(SafeFormModel):
+    preview_revision: Optional[str] = None
     student_id: int = Field(gt=0)
     academic_year: str = Field(pattern=r"^\d{4}-\d{4}$")
     source_head: int = Field(gt=0)

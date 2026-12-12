@@ -24,7 +24,7 @@ def test_dashboard_shares_cursor_with_fee_overview(monkeypatch):
                         active_notices=0, upcoming_exams=0, total_fees_collected=100)
 
         def fetchall(self):
-            return []
+            return [{"setting_key":"academic_year","setting_value":"2026-2027"}] if "school_settings" in statements[-1] else []
 
     cursor = Cursor()
     connection = Mock()
@@ -54,7 +54,7 @@ def test_dashboard_shares_cursor_with_fee_overview(monkeypatch):
     assert result["total_teachers"] == 3
     assert result["total_fees_collected"] == 100
     assert result["fee_summary"] == {"collected": 100}
-    assert set(result) == {"fee_academic_year", "fee_summary", "total_students",
+    assert set(result) == {"academic_year", "session_revision", "fee_academic_year", "fee_summary", "total_students",
         "total_teachers", "total_classes", "attendance_today", "active_notices",
         "upcoming_exams", "total_fees_collected", "recent_notices", "upcoming_events"}
 
@@ -87,7 +87,7 @@ class SnapshotConnection:
                             active_notices=0, upcoming_exams=0, total_fees_collected=0)
 
             def fetchall(self):
-                return []
+                return [{"setting_key":"academic_year","setting_value":"2026-2027"}] if "school_settings" in owner.statements[-1] else []
 
             def close(self):
                 owner.events.append("cursor.close")

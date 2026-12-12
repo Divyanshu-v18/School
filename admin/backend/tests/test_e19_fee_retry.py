@@ -252,7 +252,10 @@ def fee_retry_env(monkeypatch, tmp_path):
         yield
 
     monkeypatch.setattr(main.app.router, "lifespan_context", lambda app: _noop_lifespan(app))
-    yield TestClient(main.app), conn, monkeypatch
+    conn.execute("CREATE TABLE IF NOT EXISTS school_settings(setting_key TEXT PRIMARY KEY,setting_value TEXT)")
+    conn.execute("INSERT INTO school_settings(setting_key,setting_value) VALUES ('academic_year','2026-2027');")
+    conn.commit()
+    yield TestClient(main.app, headers={"X-Academic-Session-Revision":"0"}), conn, monkeypatch
     conn.close()
 
 

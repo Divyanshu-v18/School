@@ -9,6 +9,7 @@ from typing import List, Optional
 from rbac import teacher_scope
 from fastapi import Request, APIRouter, HTTPException
 
+from services.academic_session import canonical, checked_year
 from database import db_cursor
 from models.exam import (
     ExamAddClasses,
@@ -114,13 +115,38 @@ def _require_exam(cur, scope, exam_id):
     return classes
 
 
+def _admin_exam_year(cur, request, exam_id=None, *, writing=False, supplied=None):
+    if request.state.user["role"] == "teacher":
+        return None
+    active = checked_year(cur, request=request, writing=writing)
+    def matches(value):
+        try:
+            return canonical(value) == active
+        except ValueError:
+            return False
+    if supplied is not None and not matches(supplied):
+        raise HTTPException(409, {"code": "academic_session_conflict"})
+    if exam_id is not None:
+        cur.execute("SELECT academic_year FROM exams WHERE id=%s", (exam_id,))
+        row = cur.fetchone()
+        if row is None:
+            raise HTTPException(404, "Exam not found.")
+        if not matches(row["academic_year"]):
+            raise HTTPException(409, {"code": "academic_session_conflict"})
+    return active
+
+
 @router.get("/exams")
 def get_exams(request: Request, class_id: Optional[int] = None, search: Optional[str] = None):
     """Retrieve all exams with participating classes and subject counts."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
+            active = _admin_exam_year(cur, request)
             conditions = []
             params = []
+            if active:
+                conditions.append("e.academic_year IN (%s,%s)")
+                params.extend((active, active[:5]+active[-2:]))
 
             if class_id is not None:
                 conditions.append(
@@ -213,6 +239,7 @@ def get_exam_detail(exam_id: int, request: Request):
     """Retrieve a single exam with its participating classes and exam_class_subjects."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
+            _admin_exam_year(cur, request, exam_id)
             cur.execute(
                 """
                 SELECT id, name, academic_year, term, start_date, end_date, default_max_marks
@@ -287,6 +314,7 @@ def get_exam_class_subjects(
     """List exam_class_subjects for an exam, optionally filtered by class_id."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
+            _admin_exam_year(cur, request, exam_id)
             cur.execute("SELECT id FROM exams WHERE id = %s", (exam_id,))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Exam not found.")
@@ -342,7 +370,7 @@ def get_exam_class_subjects(
 
 
 @router.post("/exams")
-def create_exam(payload: ExamCreate):
+def create_exam(payload: ExamCreate, request: Request):
     """Create an exam for selected classes and auto-populate exam_class_subjects."""
     clean_name = _validate_exam_fields(
         payload.name,
@@ -350,11 +378,11 @@ def create_exam(payload: ExamCreate):
         payload.start_date,
         payload.end_date,
     )
-    academic_year = payload.academic_year.strip() if payload.academic_year and payload.academic_year.strip() else None
     term = payload.term.strip() if payload.term and payload.term.strip() else None
 
     try:
         with db_cursor(dictionary=True, autocommit=False) as (cur, conn):
+            active = _admin_exam_year(cur, request, writing=True, supplied=payload.academic_year)
             class_ids = _validate_class_ids(cur, payload.class_ids)
 
             cur.execute(
@@ -362,7 +390,7 @@ def create_exam(payload: ExamCreate):
                 INSERT INTO exams (name, academic_year, term, start_date, end_date, default_max_marks)
                 VALUES (%s, %s, %s, %s, %s, %s)
                 """,
-                (clean_name, academic_year, term, payload.start_date, payload.end_date, payload.default_max_marks),
+                (clean_name, active, term, payload.start_date, payload.end_date, payload.default_max_marks),
             )
             exam_id = cur.lastrowid
 
@@ -389,7 +417,7 @@ def create_exam(payload: ExamCreate):
 
 
 @router.put("/exams/{exam_id}")
-def update_exam(exam_id: int, payload: ExamUpdate):
+def update_exam(exam_id: int, payload: ExamUpdate, request: Request):
     """Update exam metadata and optionally sync participating classes."""
     clean_name = _validate_exam_fields(
         payload.name,
@@ -397,11 +425,11 @@ def update_exam(exam_id: int, payload: ExamUpdate):
         payload.start_date,
         payload.end_date,
     )
-    academic_year = payload.academic_year.strip() if payload.academic_year and payload.academic_year.strip() else None
     term = payload.term.strip() if payload.term and payload.term.strip() else None
 
     try:
         with db_cursor(dictionary=True, autocommit=False) as (cur, conn):
+            _admin_exam_year(cur, request, exam_id, writing=True, supplied=payload.academic_year)
             cur.execute("SELECT id FROM exams WHERE id = %s", (exam_id,))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Exam not found.")
@@ -412,14 +440,13 @@ def update_exam(exam_id: int, payload: ExamUpdate):
                 """
                 UPDATE exams
                 SET name = %s,
-                    academic_year = %s,
                     term = %s,
                     start_date = %s,
                     end_date = %s,
                     default_max_marks = %s
                 WHERE id = %s
                 """,
-                (clean_name, academic_year, term, payload.start_date, payload.end_date, payload.default_max_marks, exam_id),
+                (clean_name, term, payload.start_date, payload.end_date, payload.default_max_marks, exam_id),
             )
 
             if class_ids is not None:
@@ -463,10 +490,11 @@ def update_exam(exam_id: int, payload: ExamUpdate):
 
 
 @router.post("/exams/{exam_id}/classes")
-def add_exam_classes(exam_id: int, payload: ExamAddClasses):
+def add_exam_classes(exam_id: int, payload: ExamAddClasses, request: Request):
     """Add new classes to an existing exam and auto-generate their exam_class_subjects."""
     try:
         with db_cursor(dictionary=True, autocommit=False) as (cur, conn):
+            _admin_exam_year(cur, request, exam_id, writing=True)
             cur.execute("SELECT id FROM exams WHERE id = %s", (exam_id,))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Exam not found.")
@@ -497,7 +525,7 @@ def add_exam_classes(exam_id: int, payload: ExamAddClasses):
 
 
 @router.post("/exams/{exam_id}/duplicate")
-def duplicate_exam(exam_id: int, payload: ExamDuplicate):
+def duplicate_exam(exam_id: int, payload: ExamDuplicate, request: Request):
     """Duplicate an exam, its participating classes, and all exam_class_subjects settings under a new name."""
     clean_name = " ".join(payload.name.strip().split())
     if not clean_name:
@@ -505,6 +533,7 @@ def duplicate_exam(exam_id: int, payload: ExamDuplicate):
 
     try:
         with db_cursor(dictionary=True, autocommit=False) as (cur, conn):
+            active = _admin_exam_year(cur, request, exam_id, writing=True)
             cur.execute(
                 """
                 SELECT academic_year, term, start_date, end_date, default_max_marks
@@ -524,7 +553,7 @@ def duplicate_exam(exam_id: int, payload: ExamDuplicate):
                 """,
                 (
                     clean_name,
-                    src["academic_year"],
+                    active,
                     src["term"],
                     src["start_date"],
                     src["end_date"],
@@ -575,13 +604,19 @@ def duplicate_exam(exam_id: int, payload: ExamDuplicate):
 
 
 @router.put("/exam-class-subjects/{ecs_id}")
-def update_exam_class_subject(ecs_id: int, payload: ExamClassSubjectUpdate):
+def update_exam_class_subject(ecs_id: int, payload: ExamClassSubjectUpdate, request: Request):
     """Override max_marks (or reset to null for exam default) and toggle is_active."""
     if payload.max_marks is not None and payload.max_marks <= 0:
         raise HTTPException(status_code=400, detail="Max marks must be a positive number.")
 
     try:
         with db_cursor(dictionary=True) as (cur, _):
+            cur.execute("SELECT exam_id FROM exam_class_subjects WHERE id=%s", (ecs_id,))
+            parent = cur.fetchone()
+            if not parent:
+                raise HTTPException(404, "Exam subject not found.")
+            exam_id = parent["exam_id"]
+            _admin_exam_year(cur, request, exam_id, writing=True)
             cur.execute("SELECT id, max_marks, is_active FROM exam_class_subjects WHERE id = %s", (ecs_id,))
             row = cur.fetchone()
             if not row:
@@ -606,10 +641,11 @@ def update_exam_class_subject(ecs_id: int, payload: ExamClassSubjectUpdate):
 
 
 @router.delete("/exams/{exam_id}")
-def delete_exam(exam_id: int):
+def delete_exam(exam_id: int, request: Request):
     """Delete an exam by ID."""
     try:
-        with db_cursor() as (cur, _):
+        with db_cursor(dictionary=True) as (cur, _):
+            _admin_exam_year(cur, request, exam_id, writing=True)
             cur.execute("DELETE FROM exams WHERE id = %s", (exam_id,))
             if cur.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Exam not found.")
@@ -632,6 +668,7 @@ def get_exam_results(
     """Retrieve student results for an exam from `results`, filtered by active exam_class_subjects."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
+            _admin_exam_year(cur, request, exam_id)
             conditions = ["r.exam_id = %s", "ecs.is_active = TRUE"]
             params = [exam_id]
             scope = teacher_scope(request, cur)
@@ -700,6 +737,7 @@ def get_exam_result_sheet(exam_id: int, class_id: int, class_subject_id: int, re
     """
     try:
         with db_cursor(dictionary=True) as (cur, _):
+            _admin_exam_year(cur, request, exam_id)
             scope = teacher_scope(request, cur)
             clause, values = scope.enrollment_filter("TRIM(spd.class)", "spd.section", class_subject_id) if scope else ("TRUE", ())
             cur.execute(
@@ -783,6 +821,7 @@ def upsert_exam_results_batch(exam_id: int, payload: ResultBatchUpsert, request:
 
     try:
         with db_cursor(dictionary=True, autocommit=False) as (cur, conn):
+            _admin_exam_year(cur, request, exam_id, writing=True)
             scope = teacher_scope(request, cur, writing=True)
             clause, values = scope.enrollment_filter("TRIM(spd.class)", "spd.section", payload.class_subject_id) if scope else ("TRUE", ())
             cur.execute(
@@ -868,6 +907,7 @@ def get_student_exam_report(exam_id: int, student_id: int, request: Request = No
     """Return a student's subject-wise marks, total, and percentage for a given exam."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
+            _admin_exam_year(cur, request, exam_id)
             scope = teacher_scope(request, cur)
             if scope:
                 scope.require_student(cur, student_id)
@@ -940,6 +980,7 @@ def get_student_marks(student_id: int, request: Request = None):
     """Retrieve all examination results for one student from `results`."""
     try:
         with db_cursor(dictionary=True) as (cur, _):
+            active = _admin_exam_year(cur, request)
             scope = teacher_scope(request, cur)
             if scope:
                 scope.require_student(cur, student_id)
@@ -971,10 +1012,10 @@ def get_student_marks(student_id: int, request: Request = None):
                 INNER JOIN subjects s
                     ON cs.subject_id = s.id
                 WHERE r.student_id = %s
-                  AND ecs.is_active = TRUE
+                  AND ecs.is_active = TRUE AND (%s IS NULL OR e.academic_year IN (%s,%s))
                 ORDER BY COALESCE(e.start_date, e.created_at) DESC, e.name, s.name
                 """,
-                (student_id,),
+                (student_id, active, active, active[:5]+active[-2:] if active else None),
             )
             return cur.fetchall()
     except HTTPException:

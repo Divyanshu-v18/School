@@ -55,6 +55,9 @@ with TestClient(main.app,headers={'Origin':origin}) as client:
   assert r.status_code==expected,(method,url,r.status_code,r.text[:200])
   return r.json()
  call('POST','/api/auth/login',{'username':username,'password':password,'role':'admin'})
+ client.headers["X-Academic-Session-Revision"] = "0"
+ call("POST","/settings",{"academic_year":"2024-2025"})
+ client.headers["X-Academic-Session-Revision"] = call("GET","/settings/academic-session")["session_revision"]
  n=str(int(tag,16)).zfill(8)
  basic=dict(date_of_joining='2024-06-01',full_name='Fixture '+tag,phone='21'+n,email=tag+'@example.invalid',post='Clerk',gender='Other')
  prior=query('SELECT COUNT(*) n FROM teacher_details')[0]['n']

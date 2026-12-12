@@ -71,7 +71,7 @@
                         <p>Configure institutional profile, academic sessions, and administrative preferences.</p>
                     </div>
 
-                    <button class="save-settings-btn" id="saveAllSettingsBtn">
+                    <button class="save-settings-btn" form="schoolSettingsForm" id="saveAllSettingsBtn">
                         Save Changes
                     </button>
                 </div>
@@ -97,7 +97,7 @@
 
                             <div class="form-group">
                                 <label for="setAcademicYear">Active Academic Session *</label>
-                                <input type="text" id="setAcademicYear" required>
+                                <input type="text" id="setAcademicYear" placeholder="YYYY-YYYY">
                             </div>
 
                             <div class="form-group">
@@ -182,6 +182,7 @@
 
 
     <script src="../js/api.js"></script>
+    <script src="../js/academic_session.js"></script>
     <script src="../js/sidebar.js"></script>
 
     <script src="../js/script.js"></script>

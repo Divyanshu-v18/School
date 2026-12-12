@@ -3,7 +3,8 @@ School administration settings router.
 """
 
 import logging
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
+from services import academic_session
 from database import db_cursor
 from models.safe import validate_settings
 
@@ -31,8 +32,14 @@ def get_settings():
 
 
 
+@router.get("/settings/academic-session")
+def get_academic_session():
+    with db_cursor(dictionary=True) as (cursor, _):
+        return academic_session.resolve(cursor)
+
+
 @router.post("/settings")
-def save_settings(settings: dict):
+def save_settings(settings: dict, x_academic_session_revision: str | None = Header(None)):
     """Save or update key-value school settings."""
 
     # Only validation errors should return HTTP 422.
@@ -40,6 +47,11 @@ def save_settings(settings: dict):
         if any(key.strip().casefold() == "fee_audit_logs" for key in settings):
             raise ValueError("Historical fee audit storage is read-only.")
         cleaned_settings = validate_settings(settings)
+        if "academic_session_revision" in cleaned_settings:
+            raise ValueError("Session revision is managed by the server.")
+        year = cleaned_settings.pop("academic_year", None)
+        if year is not None:
+            year = academic_session.canonical(year)
     except ValueError as val_err:
         raise HTTPException(
             status_code=422,
@@ -48,7 +60,9 @@ def save_settings(settings: dict):
 
     # Errors occurring after validation are handled as server errors.
     try:
-        with db_cursor() as (cur, _):
+        with db_cursor(dictionary=True) as (cur, _):
+            if year is not None:
+                academic_session.change(cur, year, x_academic_session_revision)
             for k, v in cleaned_settings.items():
                 cur.execute(
                     """

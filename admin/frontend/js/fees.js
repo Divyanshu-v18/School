@@ -1,6 +1,8 @@
 /* Fees overview: first delivery of the fee-management page. */
-(() => {
+(async () => {
     "use strict";
+    let session;
+    try { session = await window.schoolSession.check(); } catch { return; }
     const yearSelect = document.getElementById("overviewAcademicYear");
     const errorBox = document.getElementById("overviewError");
     const overviewPanel = document.getElementById("panelOverview");
@@ -29,21 +31,7 @@
     let feeStructures = [];
     const money = value => `₹${Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
-    function academicYearStart(date = new Date()) {
-        return date.getMonth() >= 3 ? date.getFullYear() : date.getFullYear() - 1;
-    }
-
-    function populateYears() {
-        const current = academicYearStart();
-        for (let year = current - 1; year <= current + 1; year += 1) {
-            const option = document.createElement("option");
-            option.value = `${year}-${year + 1}`;
-            option.textContent = `Academic Year ${option.value}`;
-            yearSelect.appendChild(option);
-        }
-        const saved = localStorage.getItem("school_academic_year");
-        yearSelect.value = /^\d{4}-\d{4}$/.test(saved || "") ? saved : `${current}-${current + 1}`;
-    }
+    yearSelect.value = window.schoolSession.label(session.academic_year);
 
     function renderBars(months) {
         const chart = document.getElementById("collectionChart");
@@ -94,7 +82,7 @@
     async function loadOverview() {
         errorBox.hidden = true;
         try {
-            const response = await window.authenticatedFetch(`/fees/overview?academic_year=${encodeURIComponent(yearSelect.value)}`);
+            const response = await window.authenticatedFetch(`/fees/overview?academic_year=${encodeURIComponent(session.academic_year)}`);
             const data = await response.json();
             if (!response.ok) throw new Error(data.detail || "Unable to load fee overview.");
             render(data);
@@ -122,7 +110,7 @@
             const button = document.createElement("button");
             button.type = "button"; button.className = "view-students-btn"; button.textContent = "View Students";
             button.addEventListener("click", () => {
-                const query = new URLSearchParams({ class: record.class_key, academic_year: yearSelect.value });
+                const query = new URLSearchParams({ class: record.class_key, academic_year: session.academic_year });
                 window.location.href = `fee_class_students.html?${query.toString()}`;
             });
             action.appendChild(button); row.appendChild(action); body.appendChild(row);
@@ -143,7 +131,7 @@
         const recordsError = document.getElementById("paymentRecordsError");
         recordsError.hidden = true;
         try {
-            const response = await window.authenticatedFetch(`/fees/payment-records?academic_year=${encodeURIComponent(yearSelect.value)}`);
+            const response = await window.authenticatedFetch(`/fees/payment-records?academic_year=${encodeURIComponent(session.academic_year)}`);
             const data = await response.json();
             if (!response.ok) throw new Error(data.detail || "Unable to load payment records.");
             renderPaymentRecords(data);
@@ -163,12 +151,12 @@
     }
 
     async function loadFeeHeads() {
-        feeHeads = await feeRequest(`/fees/heads?academic_year=${encodeURIComponent(yearSelect.value)}`);
+        feeHeads = await feeRequest(`/fees/heads?academic_year=${encodeURIComponent(session.academic_year)}`);
         return feeHeads;
     }
 
     async function loadFeeStructures() {
-        feeStructures = await feeRequest(`/fees/structures?academic_year=${encodeURIComponent(yearSelect.value)}`);
+        feeStructures = await feeRequest(`/fees/structures?academic_year=${encodeURIComponent(session.academic_year)}`);
         return feeStructures;
     }
 
@@ -200,7 +188,7 @@
             if (head.system_code) { const badge = document.createElement("small"); badge.textContent = " System/Protected"; row.firstChild.append(badge); }
             const remove = document.createElement("button"); remove.disabled = Boolean(head.system_code); remove.type = "button"; remove.className = "head-action-btn delete-head-btn"; remove.textContent = "Delete"; remove.addEventListener("click", async () => {
                 if (!window.confirm(`Delete ${head.name}? Its fee-structure amounts will also be removed.`)) return;
-                try { await feeRequest(`/fees/heads/${encodeURIComponent(head.head_id)}?academic_year=${encodeURIComponent(yearSelect.value)}`, { method: "DELETE" }); await loadFeeHeads(); renderFeeHeads(); } catch (error) { alert(error.message); }
+                try { await feeRequest(`/fees/heads/${encodeURIComponent(head.head_id)}?academic_year=${encodeURIComponent(session.academic_year)}`, { method: "DELETE" }); await loadFeeHeads(); renderFeeHeads(); } catch (error) { alert(error.message); }
             });
             actions.append(edit, remove); row.appendChild(actions); body.appendChild(row);
         });
@@ -241,14 +229,15 @@
     }
 
     function activateTab(tab) {
+        if (tab === "overview") loadOverview();
         const panels = { overview: overviewPanel, students: studentsPanel, payments: paymentsPanel, structure: structurePanel, advances: document.getElementById("panelAdvances"), heads: headsPanel };
         const tabs = { overview: overviewTab, students: studentsTab, payments: paymentsTab, structure: structureTab, advances: document.getElementById("tabAdvances"), heads: headsTab };
         Object.entries(panels).forEach(([name, panel]) => { panel.hidden = name !== tab; tabs[name].classList.toggle("active", name === tab); tabs[name].setAttribute("aria-selected", String(name === tab)); });
-        if (tab === "advances") window.loadAdvances(yearSelect.value);
+        if (tab === "advances") window.loadAdvances(session.academic_year);
         if (tab === "payments") loadPaymentRecords();
         if (tab === "students") {
             if (typeof window.loadFeeStudents === "function") {
-                window.loadFeeStudents(yearSelect.value);
+                window.loadFeeStudents(session.academic_year);
             } else {
                 const box = document.getElementById("studentsTabError");
                 box.textContent = "The Students list could not start: fees_students.js did not load. Check that it is in the js folder and named exactly fees_students.js.";
@@ -259,8 +248,8 @@
         if (tab === "heads") showHeads();
     }
 
-    populateYears();
-    yearSelect.addEventListener("change", () => { localStorage.setItem("school_academic_year", yearSelect.value); loadOverview(); if (!paymentsPanel.hidden) loadPaymentRecords(); if (!structurePanel.hidden) showStructure(); if (!headsPanel.hidden) showHeads(); if (!document.getElementById("panelAdvances").hidden) { document.getElementById("advanceDialog").close(); window.loadAdvances(yearSelect.value); } if (!studentsPanel.hidden) window.loadFeeStudents?.(yearSelect.value);});
+
+
     overviewTab.addEventListener("click", () => activateTab("overview"));
     studentsTab.addEventListener("click", () => activateTab("students"));
     paymentsTab.addEventListener("click", () => activateTab("payments"));
@@ -284,7 +273,7 @@
         submit.disabled = true;
         submit.textContent = "Saving…";
         try {
-            await feeRequest(editId ? `/fees/heads/${encodeURIComponent(editId)}?academic_year=${encodeURIComponent(yearSelect.value)}` : `/fees/heads?academic_year=${encodeURIComponent(yearSelect.value)}`, { method: editId ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+            await feeRequest(editId ? `/fees/heads/${encodeURIComponent(editId)}?academic_year=${encodeURIComponent(session.academic_year)}` : `/fees/heads?academic_year=${encodeURIComponent(session.academic_year)}`, { method: editId ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
             feeHeadDialog.close(); await showHeads();
         } catch (error) { alert(error.message); }
         finally { savingFeeHead = false; submit.disabled = false; submit.textContent = label; }
@@ -301,7 +290,7 @@
         savingStructure = true;
         submit.disabled = true;
         submit.textContent = "Saving…";
-        try { await feeRequest("/fees/structures/bulk", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ academic_year: yearSelect.value, items }) }); await showStructure(); alert("Fee structure saved."); } catch (error) { alert(error.message); }
+        try { await feeRequest("/fees/structures/bulk", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ academic_year: session.academic_year, items }) }); await showStructure(); alert("Fee structure saved."); } catch (error) { alert(error.message); }
         finally { savingStructure = false; submit.disabled = false; submit.textContent = label; }
     });
         const initialTab = new URLSearchParams(window.location.search).get("tab");

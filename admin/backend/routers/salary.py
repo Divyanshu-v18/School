@@ -43,6 +43,7 @@ from models.salary import (
     SalaryTypeIn,
 )
 from routers.non_teaching_staff import get_department_for_post
+from services.academic_session import checked_year
 from services.salary_calc import (
     BASIC_CODE,
     SECTIONS,
@@ -50,7 +51,6 @@ from services.salary_calc import (
     breakdown_from_json,
     breakdown_to_json,
     compute_breakdown,
-    default_academic_year,
     india_today,
     is_future_period,
     mask_account,
@@ -380,12 +380,15 @@ def _staff_profile(cursor, staff_key: str, reveal_account: bool) -> dict:
         (staff_key,),
     )
     bank = cursor.fetchone() or {}
+    year = checked_year(cursor)
+    start = int(year[:4])
     cursor.execute(
         """SELECT payment_id, payroll_month, payroll_year, gross_salary, total_deductions, net_salary,
                   payment_date, payment_mode, reference_no, remarks, status, breakdown
            FROM salary_payments WHERE staff_key = %s
+             AND payroll_year * 100 + payroll_month BETWEEN %s AND %s
            ORDER BY payroll_year DESC, payroll_month DESC LIMIT %s""",
-        (staff_key, _HISTORY_LIMIT),
+        (staff_key, start*100+4, (start+1)*100+3, _HISTORY_LIMIT),
     )
     history = [_history_row(row) for row in cursor.fetchall()]
 
@@ -551,9 +554,10 @@ def _year_position(cursor, academic_year: str) -> dict:
 
 
 @router.get("/salary/overview")
-def get_salary_overview(academic_year: str = Query(default_factory=lambda: default_academic_year(india_today()))):
+def get_salary_overview(academic_year: str | None = None):
     with _guard("Unable to load the salary overview."):
         with db_cursor(dictionary=True) as (cursor, _):
+            academic_year = checked_year(cursor, academic_year)
             _ensure_ready(cursor)
             position = _year_position(cursor, academic_year)
             months, staff, pay = position["months"], position["staff"], position["pay"]
@@ -578,10 +582,11 @@ def get_salary_overview(academic_year: str = Query(default_factory=lambda: defau
 
 
 @router.get("/salary/payment-records")
-def get_salary_payment_records(academic_year: str = Query(default_factory=lambda: default_academic_year(india_today()))):
+def get_salary_payment_records(academic_year: str | None = None):
     """One row per payroll month: how much is payable, paid and still pending."""
     with _guard("Unable to load salary payment records."):
         with db_cursor(dictionary=True) as (cursor, _):
+            academic_year = checked_year(cursor, academic_year)
             _ensure_ready(cursor)
             months = _year_position(cursor, academic_year)["months"]
             rows = [{
@@ -608,6 +613,8 @@ def get_salary_payroll(period: str = Query(...), section: Optional[str] = Query(
     section = _valid_section(section)
     with _guard("Unable to load the monthly payroll."):
         with db_cursor(dictionary=True) as (cursor, _):
+            start = year if month >= 4 else year - 1
+            checked_year(cursor, f"{start:04d}-{start+1:04d}")
             _ensure_ready(cursor)
             heads, components = _load_heads(cursor), _load_components(cursor)
             cursor.execute(
@@ -692,6 +699,8 @@ def update_salary_payment(data: SalaryPaymentIn, request: Request):
     year, month = _valid_period(data.period)
     with _guard("Unable to save the salary payment."):
         with db_cursor(dictionary=True, autocommit=False) as (cursor, connection):
+            start = year if month >= 4 else year - 1
+            checked_year(cursor, f"{start:04d}-{start+1:04d}", request=request, writing=True)
             _ensure_ready(cursor)
             person = next((p for p in _load_staff(cursor) if p["staff_key"] == data.staff_key), None)
             if not person:
@@ -752,6 +761,8 @@ def disburse_salary(data: SalaryDisburseIn, request: Request):
     _check_payment_inputs(year, month, pay_date, india_today())
     with _guard("Unable to disburse salaries."):
         with db_cursor(dictionary=True, autocommit=False) as (cursor, connection):
+            start = year if month >= 4 else year - 1
+            checked_year(cursor, f"{start:04d}-{start+1:04d}", request=request, writing=True)
             _ensure_ready(cursor)
             heads, components = _load_heads(cursor), _load_components(cursor)
             cursor.execute(

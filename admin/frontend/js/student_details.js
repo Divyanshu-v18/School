@@ -484,11 +484,13 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!validStudentId(currentStudentId)) return;
         if (attendanceLoading) { attendanceReloadQueued = true; return; }
         attendanceLoading = true;
+        try { await window.schoolSession.check(); } catch { attendanceLoading = false; return; }
         attendanceYear = currentAcademicYear();
         updateManageAttendanceLink();
         if (!attendanceLoaded) showAttendanceMessage("Loading attendance…");
         try {
             const data = await apiGet(`/attendance?student_id=${encodeURIComponent(currentStudentId)}`);
+            await window.schoolSession.check();
             const start = Number(attendanceYear.slice(0, 4));
             const from = `${start}-04-01`, to = `${start + 1}-03-31`;   // academic year runs April to March
             attendanceRows = asRows(data)
@@ -534,11 +536,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let studentInfo = null;
 
     function currentAcademicYear() {
-        const saved = localStorage.getItem("school_academic_year");
-        if (saved && /^\d{4}-\d{4}$/.test(saved)) return saved;
-        const now = new Date();
-        const start = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-        return `${start}-${start + 1}`;
+        return window.schoolSession.current?.academic_year || "";
     }
 
     function formatDate(iso) {
@@ -652,6 +650,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!validStudentId(currentStudentId)) return;
         if (feesLoading) { feesReloadQueued = true; return; }
         feesLoading = true;
+        try { await window.schoolSession.check(); } catch { feesLoading = false; return; }
         feesYear = currentAcademicYear();
         updateManageFeesLink();
         if (!feesLoaded) showFeesMessage("Loading fee details…");

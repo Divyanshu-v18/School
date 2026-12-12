@@ -26,7 +26,7 @@
                 <div class="fees-header">
                     <div class="page-title"><h2>Fees</h2><p>Track fee collection and payment performance.</p></div>
                     <label class="year-select" for="overviewAcademicYear">Academic Year
-                        <select id="overviewAcademicYear" aria-label="Academic year"></select>
+                        <input id="overviewAcademicYear" aria-label="Academic year" readonly placeholder="Loading…">
                     </label>
                 </div>
 
@@ -42,14 +42,14 @@
                 <div id="overviewError" class="overview-error" role="alert" hidden></div>
                 <section class="overview-panel" id="panelOverview" aria-label="Fee overview">
                     <div class="fee-stats-grid">
-                        <article class="fee-stat-card"><span>Total collection</span><strong id="totalCollected">₹0</strong><small>Paid receipts this academic year</small></article>
-                        <article class="fee-stat-card"><span>Outstanding amount</span><strong id="outstandingAmount">₹0</strong><small>Unsettled fees through the current month</small></article>
-                        <article class="fee-stat-card"><span>Available advance</span><strong id="overviewAdvance">₹0</strong></article>
+                        <article class="fee-stat-card"><span>Total collection</span><strong id="totalCollected">—</strong><small>Paid receipts this academic year</small></article>
+                        <article class="fee-stat-card"><span>Outstanding amount</span><strong id="outstandingAmount">—</strong><small>Unsettled fees through the current month</small></article>
+                        <article class="fee-stat-card"><span>Available advance</span><strong id="overviewAdvance">—</strong></article>
                         <article class="fee-stat-card"><span>Total transactions</span><strong id="totalTransactions">0</strong><small>Completed payments recorded</small></article>
                     </div>
 
                     <div class="overview-grid">
-                        <article class="chart-card"><div class="card-heading"><div><h3>Collection trend</h3><p>Monthly paid receipts</p></div><strong id="billedAmount">₹0 billed</strong></div><div id="collectionChart" class="bar-chart" aria-label="Monthly collection chart"></div></article>
+                        <article class="chart-card"><div class="card-heading"><div><h3>Collection trend</h3><p>Monthly paid receipts</p></div><strong id="billedAmount">— billed</strong></div><div id="collectionChart" class="bar-chart" aria-label="Monthly collection chart"></div></article>
                         <article class="chart-card"><div class="card-heading"><div><h3>Receipt status</h3><p>Payment rows by status</p></div></div><div class="status-chart"><div class="donut" id="statusDonut"><span id="statusTotal">0</span><small>records</small></div><ul id="statusLegend" class="status-legend"></ul></div></article>
                     </div>
                 </section>
@@ -71,8 +71,8 @@
                 <section class="payment-records-panel" id="panelPayments" aria-label="Payment records" hidden>
                     <div class="payment-records-heading"><div><h3>Class payment records</h3><p>Fee totals and collection progress for every class.</p></div></div>
                     <div class="fee-stats-grid payment-stats">
-                        <article class="fee-stat-card"><span>Annual fees</span><strong id="paymentRevenue">₹0</strong><small>Total fee set for enrolled students</small></article>
-                        <article class="fee-stat-card"><span>Total collected</span><strong id="paymentCollected">₹0</strong><small>Paid receipts this academic year</small></article>
+                        <article class="fee-stat-card"><span>Annual fees</span><strong id="paymentRevenue">—</strong><small>Total fee set for enrolled students</small></article>
+                        <article class="fee-stat-card"><span>Total collected</span><strong id="paymentCollected">—</strong><small>Paid receipts this academic year</small></article>
                         <article class="fee-stat-card"><span>Total transactions</span><strong id="paymentTransactions">0</strong><small>Completed payments recorded</small></article>
                     </div>
                     <div id="paymentRecordsError" class="overview-error" role="alert" hidden></div>
@@ -106,6 +106,7 @@
     </div>
     <dialog class="fee-head-dialog" id="feeHeadDialog"><form method="dialog" id="feeHeadForm"><div class="dialog-header"><h3 id="feeHeadDialogTitle">Add Fee Head</h3><button type="button" class="dialog-close" id="closeFeeHeadDialog" aria-label="Close">×</button></div><input type="hidden" id="editingFeeHeadId"><label>Fee Head Name *<input id="feeHeadName" required maxlength="80" placeholder="e.g. Monthly Fee"></label><label>How often is it charged? *<select id="feeHeadFrequency"><option value="monthly">Monthly (12 times a year)</option><option value="quarterly">Quarterly (4 times a year)</option><option value="half_yearly">Half-yearly (2 times a year)</option><option value="yearly">Yearly (once a year)</option><option value="one_time">One-time</option></select></label><label>Due day of the month (optional)<input id="feeHeadDueDay" type="number" min="1" max="28" placeholder="e.g. 10"></label><label>Description (optional)<input id="feeHeadDescription" maxlength="255" placeholder="Short note for admins"></label><div class="dialog-actions"><button type="button" class="cancel-dialog" id="cancelFeeHeadDialog">Cancel</button><button type="submit" class="save-structure-btn">Save Fee Head</button></div></form></dialog>
     <script src="../js/api.js"></script>
+    <script src="../js/academic_session.js"></script>
     <script src="../js/sidebar.js"></script>
     <script src="../js/script.js"></script>
     <script src="../js/fees_students.js"></script>

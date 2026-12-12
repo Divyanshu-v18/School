@@ -1,7 +1,9 @@
 /* Salary page: Overview, Staff, Payment Records, Salary Structure and Salary Types.
    It follows the same pattern as fees.js. All text is added with textContent, never innerHTML. */
-(() => {
+(async () => {
     "use strict";
+    let session;
+    try { session = await window.schoolSession.check(); } catch { return; }
 
     const $ = id => document.getElementById(id);
     const MAX_AMOUNT = 10000000;
@@ -78,18 +80,9 @@
     const fail = (error, fallback) => { console.error(fallback, error); showError(error.message || fallback); };
 
     const yearSelect = $("academicYear");
-    const yearParam = () => `academic_year=${encodeURIComponent(yearSelect.value)}`;
+    const yearParam = () => `academic_year=${encodeURIComponent(session.academic_year)}`;
 
-    function populateYears() {
-        const now = new Date();
-        const current = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-        for (let year = current - 1; year <= current + 1; year += 1) {
-            yearSelect.append(h("option", { value: `${year}-${year + 1}`, text: `Academic Year ${year}-${year + 1}` }));
-        }
-        const saved = localStorage.getItem("school_academic_year");   // shared with the Fees page
-        yearSelect.value = /^\d{4}-\d{4}$/.test(saved || "") && [...yearSelect.options].some(o => o.value === saved)
-            ? saved : `${current}-${current + 1}`;
-    }
+    yearSelect.value = window.schoolSession.label(session.academic_year);
 
     /* ---------- dialogs ---------- */
     document.querySelectorAll("dialog [data-close]").forEach(btn => btn.addEventListener("click", () => btn.closest("dialog").close()));
@@ -188,7 +181,7 @@
     }
 
     function openStaffDetails(person) {
-        const query = new URLSearchParams({ staff_key: person.staff_key, academic_year: yearSelect.value });
+        const query = new URLSearchParams({ staff_key: person.staff_key, academic_year: session.academic_year });
         window.location.href = `salary_staff_details.html?${query.toString()}`;
     }
 
@@ -273,7 +266,7 @@
     const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
     function unpaidPeriods(p) {
-        const start = Number(yearSelect.value.slice(0, 4));
+        const start = Number(session.academic_year.slice(0, 4));
         const now = new Date();
         const current = now.getFullYear() * 100 + now.getMonth() + 1;
         const paid = new Set(p.history.filter(r => r.status === "Paid").map(r => r.period));
@@ -762,13 +755,9 @@
     $("backToMonths").addEventListener("click", showMonthsView);
     $("monthSection").addEventListener("change", refreshMonth);
     ["staffSearch", "staffSection"].forEach(id => $(id).addEventListener("input", renderStaff));
-    yearSelect.addEventListener("change", () => {
-        localStorage.setItem("school_academic_year", yearSelect.value);
-        if (currentTab === "overview") loadOverview();
-        if (currentTab === "payments") showMonthsView();
-    });
 
-    populateYears();
+
+
     const requested = new URLSearchParams(window.location.search).get("tab");
     activate(Object.hasOwn(TABS, requested) ? requested : "overview");
 })();

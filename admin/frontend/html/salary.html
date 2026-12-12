@@ -27,7 +27,7 @@
                 <div class="fees-header">
                     <div class="page-title"><h2>Salary</h2><p>Set salary types, each person’s pay, and record monthly salary payments.</p></div>
                     <label class="year-select" for="academicYear">Academic Year
-                        <select id="academicYear" aria-label="Academic year"></select>
+                        <input id="academicYear" aria-label="Academic year" readonly placeholder="Loading…">
                     </label>
                 </div>
 
@@ -45,9 +45,9 @@
                 <section id="panelOverview" aria-label="Salary overview">
                     <div id="setupWarning" class="sal-warning" hidden></div>
                     <div class="fee-stats-grid sal-stats-4">
-                        <article class="fee-stat-card"><span>Total paid</span><strong id="ovPaid">₹0</strong><small>Salaries paid this academic year</small></article>
-                        <article class="fee-stat-card"><span>Pending salary</span><strong id="ovPending">₹0</strong><small>Unpaid for months that have started</small></article>
-                        <article class="fee-stat-card"><span>Monthly payroll</span><strong id="ovMonthly">₹0</strong><small>Net pay of all staff, per month</small></article>
+                        <article class="fee-stat-card"><span>Total paid</span><strong id="ovPaid">—</strong><small>Salaries paid this academic year</small></article>
+                        <article class="fee-stat-card"><span>Pending salary</span><strong id="ovPending">—</strong><small>Unpaid for months that have started</small></article>
+                        <article class="fee-stat-card"><span>Monthly payroll</span><strong id="ovMonthly">—</strong><small>Net pay of all staff, per month</small></article>
                         <article class="fee-stat-card"><span>Staff</span><strong id="ovStaff">0</strong><small id="ovStaffSplit">Teaching 0 · Non-teaching 0</small></article>
                     </div>
                     <div class="overview-grid">
@@ -75,9 +75,9 @@
                     <div id="monthsView">
                         <div class="payment-records-heading"><h3>Monthly payment records</h3><p>Salary payable, paid and pending for every month of the academic year.</p></div>
                         <div class="fee-stats-grid">
-                            <article class="fee-stat-card"><span>Total payable</span><strong id="prPayable">₹0</strong><small>Paid plus pending, whole year</small></article>
-                            <article class="fee-stat-card"><span>Paid</span><strong id="prPaid">₹0</strong><small>Salaries paid this academic year</small></article>
-                            <article class="fee-stat-card"><span>Pending</span><strong id="prPending">₹0</strong><small>Months that have started</small></article>
+                            <article class="fee-stat-card"><span>Total payable</span><strong id="prPayable">—</strong><small>Paid plus pending, whole year</small></article>
+                            <article class="fee-stat-card"><span>Paid</span><strong id="prPaid">—</strong><small>Salaries paid this academic year</small></article>
+                            <article class="fee-stat-card"><span>Pending</span><strong id="prPending">—</strong><small>Months that have started</small></article>
                         </div>
                         <div class="payment-table-wrap"><table class="payment-table sal-table">
                             <thead><tr><th>Month</th><th>Status</th><th class="num">Staff Paid</th><th class="num">Staff Pending</th><th class="num">Paid</th><th class="num">Pending</th><th class="num">Total Payable</th><th>Action</th></tr></thead>
@@ -167,6 +167,7 @@
     </div></dialog>
 
     <script src="../js/api.js"></script>
+    <script src="../js/academic_session.js"></script>
     <script src="../js/sidebar.js"></script>
     <script src="../js/script.js"></script>
     <script src="../js/salary.js"></script>
