@@ -3,7 +3,8 @@ document.addEventListener("DOMContentLoaded", () => {
     let allStudents = [];
     let allDrivers = [];
     let allVehicles = [];
-    let allDirectoryStudents = []; // From /students for modal dropdown
+    let allDirectoryStudents = [];
+    let editingTransportStudentId = null;
 
     // Tab buttons & panels
     const tabStudentsBtn = document.getElementById("tabStudentsBtn");
@@ -68,17 +69,11 @@ document.addEventListener("DOMContentLoaded", () => {
     // TAB NAVIGATION
     // ==========================================
     function switchTab(targetTab) {
-        // Tab buttons
         [tabStudentsBtn, tabDriversBtn, tabVehiclesBtn].forEach(btn => {
             if (!btn) return;
-            if (btn.getAttribute("data-tab") === targetTab) {
-                btn.classList.add("active");
-            } else {
-                btn.classList.remove("active");
-            }
+            btn.classList.toggle("active", btn.getAttribute("data-tab") === targetTab);
         });
 
-        // Tab panels
         if (panelStudents) panelStudents.classList.toggle("active", targetTab === "students");
         if (panelDrivers) panelDrivers.classList.toggle("active", targetTab === "drivers");
         if (panelVehicles) panelVehicles.classList.toggle("active", targetTab === "vehicles");
@@ -98,56 +93,59 @@ document.addEventListener("DOMContentLoaded", () => {
             fetchVehicles(),
             fetchDirectoryStudents()
         ]);
+
         populateRouteFiltersAndDropdowns();
         updateStats();
     }
 
-    // 1. Fetch enrolled students
     async function fetchStudents() {
         try {
             const res = await authenticatedFetch(`${window.API_BASE_URL}/transport/students`);
             if (!res.ok) throw new Error("Failed to fetch transport students");
+
             allStudents = await res.json();
             renderStudentsTable();
         } catch (err) {
             console.error("Error loading transport students:", err);
             if (studentsTableBody) {
-                studentsTableBody.innerHTML = `<tr><td colspan="8" class="table-loading">Failed to load transport enrolled students.</td></tr>`;
+                studentsTableBody.innerHTML =
+                    `<tr><td colspan="8" class="table-loading">Failed to load transport enrolled students.</td></tr>`;
             }
         }
     }
 
-    // 2. Fetch drivers
     async function fetchDrivers() {
         try {
             const res = await authenticatedFetch(`${window.API_BASE_URL}/transport/drivers`);
             if (!res.ok) throw new Error("Failed to fetch drivers");
+
             allDrivers = await res.json();
             renderDriversTable();
         } catch (err) {
             console.error("Error loading drivers:", err);
             if (driversTableBody) {
-                driversTableBody.innerHTML = `<tr><td colspan="8" class="table-loading">Failed to load drivers list.</td></tr>`;
+                driversTableBody.innerHTML =
+                    `<tr><td colspan="8" class="table-loading">Failed to load drivers list.</td></tr>`;
             }
         }
     }
 
-    // 3. Fetch vehicles
     async function fetchVehicles() {
         try {
             const res = await authenticatedFetch(`${window.API_BASE_URL}/transport/vehicles`);
             if (!res.ok) throw new Error("Failed to fetch vehicles");
+
             allVehicles = await res.json();
             renderVehiclesTable();
         } catch (err) {
             console.error("Error loading vehicles:", err);
             if (vehiclesTableBody) {
-                vehiclesTableBody.innerHTML = `<tr><td colspan="8" class="table-loading">Failed to load vehicles list.</td></tr>`;
+                vehiclesTableBody.innerHTML =
+                    `<tr><td colspan="8" class="table-loading">Failed to load vehicles list.</td></tr>`;
             }
         }
     }
 
-    // 4. Fetch full student directory for enrollment modal
     async function fetchDirectoryStudents() {
         try {
             const res = await authenticatedFetch(`${window.API_BASE_URL}/students`);
@@ -156,12 +154,12 @@ document.addEventListener("DOMContentLoaded", () => {
                 populateStudentDirectoryDropdown();
             }
         } catch (err) {
-            console.warn("Could not load student directory for dropdown:", err);
+            console.warn("Could not load student directory:", err);
         }
     }
 
     // ==========================================
-    // STATS & KPI UPDATES
+    // STATS
     // ==========================================
     function updateStats() {
         const studentCount = allStudents.length;
@@ -178,7 +176,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ==========================================
-    // RENDER: STUDENTS ENROLLED IN TRANSPORT
+    // RENDER STUDENTS
     // ==========================================
     function renderStudentsTable() {
         if (!studentsTableBody) return;
@@ -195,14 +193,17 @@ document.addEventListener("DOMContentLoaded", () => {
                 (item.route_name || "").toLowerCase().includes(term) ||
                 (item.vehicle_number || "").toLowerCase().includes(term);
 
-            const matchesClass = !selectedClass || String(item.class).toUpperCase() === selectedClass;
+            const matchesClass =
+                !selectedClass || String(item.class).toUpperCase() === selectedClass;
+
             const matchesRoute = !selectedRoute || item.route_name === selectedRoute;
 
             return matchesSearch && matchesClass && matchesRoute;
         });
 
         if (filtered.length === 0) {
-            studentsTableBody.innerHTML = `<tr><td colspan="8" class="table-loading">No transport-enrolled students match the criteria.</td></tr>`;
+            studentsTableBody.innerHTML =
+                `<tr><td colspan="8" class="table-loading">No transport-enrolled students match the criteria.</td></tr>`;
             return;
         }
 
@@ -211,18 +212,34 @@ document.addEventListener("DOMContentLoaded", () => {
                 <td><strong>#${escapeHtml(item.student_id)}</strong></td>
                 <td>
                     <strong>${escapeHtml(item.full_name)}</strong>
-                    ${item.admission_no ? `<div style="font-size: 11px; color: #888;">Adm: ${escapeHtml(item.admission_no)}</div>` : ''}
+                    ${item.admission_no
+                        ? `<div style="font-size:11px;color:#888;">Adm: ${escapeHtml(item.admission_no)}</div>`
+                        : ""}
                 </td>
-                <td><span style="font-weight: 600;">Class ${escapeHtml(item.class || '-')}</span> ${escapeHtml(item.section ? `(${item.section})` : '')}</td>
+                <td>
+                    <span style="font-weight:600;">Class ${escapeHtml(item.class || "-")}</span>
+                    ${escapeHtml(item.section ? `(${item.section})` : "")}
+                </td>
                 <td>📍 ${escapeHtml(item.pickup_drop_stop)}</td>
                 <td><span class="route-badge">${escapeHtml(item.route_name)}</span></td>
-                <td><span class="bus-badge">${escapeHtml(item.vehicle_number || 'Unassigned')}</span></td>
-                <td>📞 ${escapeHtml(item.emergency_contact || '-')}</td>
-                <td style="text-align: center;">
-                    <button class="btn-table-remove" type="button"
-                        data-delete-type="student"
-                        data-record-id="${escapeHtml(item.enrollment_id)}">
-                        Remove
+                <td><span class="bus-badge">${escapeHtml(item.vehicle_number || "Unassigned")}</span></td>
+                <td>📞 ${escapeHtml(item.emergency_contact || "-")}</td>
+                <td style="text-align:center;">
+                    <button
+                        class="btn-table-edit"
+                        type="button"
+                        style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid #d9dfd4;border-radius:8px;background:#f7f9f5;color:#59664f;cursor:pointer;"
+                        data-edit-student="${escapeHtml(item.student_id)}"
+                        title="Edit transport details"
+                        aria-label="Edit transport details for ${escapeHtml(item.full_name)}"
+                    >
+                        <svg viewBox="0 0 24 24" width="17" height="17"
+                            fill="none" stroke="currentColor" stroke-width="2"
+                            stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <path d="M12 20h9"></path>
+                            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"></path>
+                        </svg>
                     </button>
                 </td>
             </tr>
@@ -230,7 +247,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ==========================================
-    // RENDER: DRIVERS LIST
+    // RENDER DRIVERS
     // ==========================================
     function renderDriversTable() {
         if (!driversTableBody) return;
@@ -251,7 +268,8 @@ document.addEventListener("DOMContentLoaded", () => {
         });
 
         if (filtered.length === 0) {
-            driversTableBody.innerHTML = `<tr><td colspan="8" class="table-loading">No drivers found matching criteria.</td></tr>`;
+            driversTableBody.innerHTML =
+                `<tr><td colspan="8" class="table-loading">No drivers found matching criteria.</td></tr>`;
             return;
         }
 
@@ -263,25 +281,21 @@ document.addEventListener("DOMContentLoaded", () => {
             return `
                 <tr>
                     <td><strong>#DR-${d.driver_id}</strong></td>
-                    <td>
-                        <strong>${escapeHtml(d.full_name)}</strong>
-                    </td>
+                    <td><strong>${escapeHtml(d.full_name)}</strong></td>
                     <td>📞 ${escapeHtml(d.phone)}</td>
-                    <td><code style="font-size: 13px; font-weight: 600;">${escapeHtml(d.license_number)}</code></td>
+                    <td><code style="font-size:13px;font-weight:600;">${escapeHtml(d.license_number)}</code></td>
                     <td>
-                        ${d.vehicle_number ? `<span class="bus-badge">${escapeHtml(d.vehicle_number)}</span>` : '<span style="color:#999; font-style:italic;">None Assigned</span>'}
+                        ${d.vehicle_number
+                            ? `<span class="bus-badge">${escapeHtml(d.vehicle_number)}</span>`
+                            : '<span style="color:#999;font-style:italic;">None Assigned</span>'}
                     </td>
-                    <td>
-                        ${d.route_name ? `<span class="route-badge">${escapeHtml(d.route_name)}</span>` : '<span style="color:#999;">-</span>'}
-                    </td>
-                    <td>
-                        <span class="status-badge ${statusClass}">${escapeHtml(d.status)}</span>
-                    </td>
-                    <td style="text-align: center;">
+                    <td><span class="status-badge ${statusClass}">${escapeHtml(d.status)}</span></td>
+                    <td>${escapeHtml(d.route_name || "-")}</td>
+                    <td style="text-align:center;">
                         <button class="btn-table-remove" type="button"
                             data-delete-type="driver"
                             data-record-id="${escapeHtml(d.driver_id)}">
-                            Delete
+                            Remove
                         </button>
                     </td>
                 </tr>
@@ -290,7 +304,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ==========================================
-    // RENDER: VEHICLES LIST
+    // RENDER VEHICLES
     // ==========================================
     function renderVehiclesTable() {
         if (!vehiclesTableBody) return;
@@ -310,42 +324,29 @@ document.addEventListener("DOMContentLoaded", () => {
         });
 
         if (filtered.length === 0) {
-            vehiclesTableBody.innerHTML = `<tr><td colspan="8" class="table-loading">No vehicles found matching criteria.</td></tr>`;
+            vehiclesTableBody.innerHTML =
+                `<tr><td colspan="8" class="table-loading">No vehicles found matching criteria.</td></tr>`;
             return;
         }
 
         vehiclesTableBody.innerHTML = filtered.map(v => {
-            let statusClass = "active";
-            if (v.status === "Maintenance") statusClass = "maintenance";
-            else if (v.status === "Inactive") statusClass = "inactive";
+            let statusClass = v.status === "Active" ? "active" : "inactive";
 
             return `
                 <tr>
-                    <td>
-                        <span class="bus-badge">${escapeHtml(v.vehicle_number)}</span>
-                    </td>
-                    <td>
-                        <strong>${escapeHtml(v.vehicle_type)}</strong>
-                        <div style="font-size: 12px; color: #666;">${escapeHtml(v.model_name)}</div>
-                    </td>
-                    <td><strong>${escapeHtml(v.capacity)} Seats</strong></td>
-                    <td>
-                        ${v.driver_name ? `<strong>👨‍✈️ ${escapeHtml(v.driver_name)}</strong><div style="font-size: 11px; color: #888;">${escapeHtml(v.driver_phone || '')}</div>` : '<span style="color: #999; font-style: italic;">No Driver</span>'}
-                    </td>
-                    <td>
-                        <span class="route-badge">${escapeHtml(v.route_name)}</span>
-                    </td>
-                    <td>
-                        ${v.fitness_expiry ? `<span style="font-size: 13px;">📅 ${escapeHtml(v.fitness_expiry)}</span>` : '<span style="color:#888;">N/A</span>'}
-                    </td>
-                    <td>
-                        <span class="status-badge ${statusClass}">${escapeHtml(v.status)}</span>
-                    </td>
-                    <td style="text-align: center;">
+                    <td><strong>#VH-${v.vehicle_id}</strong></td>
+                    <td><strong>${escapeHtml(v.vehicle_number)}</strong></td>
+                    <td>${escapeHtml(v.vehicle_type)}</td>
+                    <td>${escapeHtml(v.model_name)}</td>
+                    <td>${escapeHtml(v.capacity)} Seats</td>
+                    <td>${escapeHtml(v.route_name)}</td>
+                    <td>${v.fitness_expiry ? escapeHtml(v.fitness_expiry) : "-"}</td>
+                    <td><span class="status-badge ${statusClass}">${escapeHtml(v.status)}</span></td>
+                    <td style="text-align:center;">
                         <button class="btn-table-remove" type="button"
                             data-delete-type="vehicle"
                             data-record-id="${escapeHtml(v.vehicle_id)}">
-                            Delete
+                            Remove
                         </button>
                     </td>
                 </tr>
@@ -354,72 +355,99 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ==========================================
-    // POPULATE DROPDOWNS & FILTER OPTIONS
+    // DROPDOWN POPULATION
     // ==========================================
     function populateRouteFiltersAndDropdowns() {
-        // Collect unique routes from vehicles and enrollments
-        const routes = new Set();
-        allVehicles.forEach(v => { if (v.route_name) routes.add(v.route_name); });
-        allStudents.forEach(s => { if (s.route_name) routes.add(s.route_name); });
+        const routes = [...new Set([
+            ...allStudents.map(s => s.route_name),
+            ...allVehicles.map(v => v.route_name)
+        ].filter(Boolean))].sort();
 
-        // Route filter on student tab
         if (studentRouteFilter) {
-            const currentVal = studentRouteFilter.value;
-            studentRouteFilter.innerHTML = `<option value="">All Routes</option>` +
-                Array.from(routes).sort().map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("");
-            studentRouteFilter.value = currentVal;
+            const current = studentRouteFilter.value;
+            studentRouteFilter.innerHTML =
+                `<option value="">All Routes</option>` +
+                routes.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("");
+            studentRouteFilter.value = current;
         }
 
-        document.getElementById("enrollVehicle").replaceChildren(new Option("Unassigned", ""),
-            ...allVehicles.map(v => new Option(v.vehicle_number + " — " + v.route_name, v.vehicle_id)));
-        document.getElementById("enrollRoutes").replaceChildren(...Array.from(routes, r => new Option(r, r)));
+        const routeList = document.getElementById("enrollRoutes");
+        if (routeList) {
+            routeList.innerHTML = routes.map(r =>
+                `<option value="${escapeHtml(r)}"></option>`
+            ).join("");
+        }
 
-        // Assigned vehicle in Add Driver modal
+        const vehicleSelect = document.getElementById("enrollVehicle");
+        if (vehicleSelect) {
+            const current = vehicleSelect.value;
+            vehicleSelect.innerHTML =
+                `<option value="">-- No Vehicle --</option>` +
+                allVehicles.map(v =>
+                    `<option value="${escapeHtml(v.vehicle_id)}">${escapeHtml(v.vehicle_number)} (${escapeHtml(v.route_name)})</option>`
+                ).join("");
+            vehicleSelect.value = current;
+        }
+
         if (driverVehicleSelect) {
-            driverVehicleSelect.innerHTML = `<option value="">-- No Vehicle Assigned --</option>` +
-                allVehicles.map(v => `
-                    <option value="${v.vehicle_id}">
-                        ${escapeHtml(v.vehicle_number)} - ${escapeHtml(v.vehicle_type)} (${escapeHtml(v.route_name)})
-                    </option>
-                `).join("");
+            const current = driverVehicleSelect.value;
+            driverVehicleSelect.innerHTML =
+                `<option value="">-- No Vehicle --</option>` +
+                allVehicles.map(v =>
+                    `<option value="${escapeHtml(v.vehicle_id)}">${escapeHtml(v.vehicle_number)}</option>`
+                ).join("");
+            driverVehicleSelect.value = current;
         }
     }
 
+    // ==========================================
+    // STUDENT DIRECTORY DROPDOWN
+    // ==========================================
     function populateStudentDirectoryDropdown() {
         if (!enrollStudentSelect) return;
-        if (allDirectoryStudents.length === 0) {
-            enrollStudentSelect.innerHTML = `<option value="">-- No Students Found in Directory --</option>`;
-            return;
-        }
 
-        // Filter out students already enrolled or show all with indicator
-        const enrolledSet = new Set(allStudents.map(s => Number(s.student_id)));
+        const currentValue = enrollStudentSelect.value;
+        const enrolledIds = new Set(allStudents.map(s => String(s.student_id)));
 
-        enrollStudentSelect.innerHTML = `<option value="">-- Choose Student to Enroll --</option>` +
+        enrollStudentSelect.innerHTML =
+            `<option value="">-- Choose Student from Directory --</option>` +
             allDirectoryStudents.map(s => {
-                const isEnrolled = enrolledSet.has(Number(s.student_id));
+                const isEnrolled = enrolledIds.has(String(s.student_id));
                 return `
-                    <option value="${escapeHtml(s.student_id)}" data-phone="${escapeHtml(s.father_phone || s.mother_phone || '')}">
-                        #${escapeHtml(s.student_id)} - ${escapeHtml(s.full_name)} (Class ${escapeHtml(s.class || '-')}${s.section ? ` ${escapeHtml(s.section)}` : ''}) ${isEnrolled ? '[Already Enrolled]' : ''}
+                    <option
+                        value="${escapeHtml(s.student_id)}"
+                        data-phone="${escapeHtml(s.father_phone || s.mother_phone || "")}"
+                        ${isEnrolled ? "disabled" : ""}
+                    >
+                        #${escapeHtml(s.student_id)} - ${escapeHtml(s.full_name)}
+                        (Class ${escapeHtml(s.class || "-")}${s.section ? ` ${escapeHtml(s.section)}` : ""})
+                        ${isEnrolled ? "[Already Enrolled]" : ""}
                     </option>
                 `;
             }).join("");
+
+        enrollStudentSelect.value = currentValue;
     }
 
-    // Auto-fill phone when student selected in modal
+    // Auto-fill phone when student selected
     if (enrollStudentSelect && enrollPhone) {
-        enrollStudentSelect.addEventListener("change", (e) => {
+        enrollStudentSelect.addEventListener("change", () => {
             const selectedOpt = enrollStudentSelect.selectedOptions[0];
-            const saved = allStudents.find(s => String(s.student_id) === enrollStudentSelect.value);
+            const saved = allStudents.find(
+                s => String(s.student_id) === enrollStudentSelect.value
+            );
+
             enrollRoute.value = saved?.route_name || "";
             enrollStop.value = saved?.pickup_drop_stop || "";
             document.getElementById("enrollVehicle").value = saved?.vehicle_id || "";
-            enrollPhone.value = saved ? saved.assignment_contact || "" : selectedOpt?.dataset.phone || "";
+            enrollPhone.value = saved
+                ? saved.emergency_contact || ""
+                : selectedOpt?.dataset.phone || "";
         });
     }
 
     // ==========================================
-    // FILTER & SEARCH EVENT LISTENERS
+    // FILTER & SEARCH EVENTS
     // ==========================================
     if (studentSearchInput) studentSearchInput.addEventListener("input", renderStudentsTable);
     if (studentClassFilter) studentClassFilter.addEventListener("change", renderStudentsTable);
@@ -432,23 +460,33 @@ document.addEventListener("DOMContentLoaded", () => {
     if (vehicleTypeFilter) vehicleTypeFilter.addEventListener("change", renderVehiclesTable);
 
     // ==========================================
-    // MODAL LOGIC & SWITCHER
+    // MODAL LOGIC
     // ==========================================
     function setModalForm(type) {
-        [modalTypeStudentBtn, modalTypeDriverBtn, modalTypeVehicleBtn].forEach(b => b?.classList.remove("active"));
+        [modalTypeStudentBtn, modalTypeDriverBtn, modalTypeVehicleBtn]
+            .forEach(b => b?.classList.remove("active"));
+
         if (studentEnrollForm) studentEnrollForm.style.display = "none";
         if (driverAddForm) driverAddForm.style.display = "none";
         if (vehicleAddForm) vehicleAddForm.style.display = "none";
 
         if (type === "student") {
             modalTypeStudentBtn?.classList.add("active");
-            if (modalTitle) modalTitle.textContent = "Enroll Student for Transport";
+
+            if (modalTitle) {
+                modalTitle.textContent = editingTransportStudentId
+                    ? "Edit Student Transport"
+                    : "Enroll Student for Transport";
+            }
+
             if (studentEnrollForm) studentEnrollForm.style.display = "block";
             populateStudentDirectoryDropdown();
+
         } else if (type === "driver") {
             modalTypeDriverBtn?.classList.add("active");
             if (modalTitle) modalTitle.textContent = "Register New Driver";
             if (driverAddForm) driverAddForm.style.display = "block";
+
         } else if (type === "vehicle") {
             modalTypeVehicleBtn?.classList.add("active");
             if (modalTitle) modalTitle.textContent = "Add Vehicle to Fleet";
@@ -468,18 +506,55 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function closeModal() {
         if (!addModal) return;
+
         addModal.style.display = "none";
+
         if (studentEnrollForm) studentEnrollForm.reset();
         if (driverAddForm) driverAddForm.reset();
         if (vehicleAddForm) vehicleAddForm.reset();
+
+        editingTransportStudentId = null;
+
+        if (enrollStudentSelect) enrollStudentSelect.disabled = false;
+        if (modalTitle) modalTitle.textContent = "Enroll Student for Transport";
+    }
+
+    // ==========================================
+    // EDIT STUDENT TRANSPORT
+    // ==========================================
+    function openTransportStudentEdit(studentId) {
+        const student = allStudents.find(
+            item => Number(item.student_id) === Number(studentId)
+        );
+
+        if (!student) {
+            alert("Could not find this transport enrollment. Please refresh the page.");
+            return;
+        }
+
+        editingTransportStudentId = Number(student.student_id);
+
+        openModal("student");
+
+        enrollStudentSelect.value = String(student.student_id);
+        enrollStudentSelect.disabled = true;
+
+        enrollRoute.value = student.route_name || "";
+        enrollStop.value = student.pickup_drop_stop || "";
+        document.getElementById("enrollVehicle").value = student.vehicle_id || "";
+        enrollPhone.value = student.emergency_contact || "";
     }
 
     if (openAddBtn) {
         openAddBtn.addEventListener("click", () => {
-            // Pick default based on active tab
+            editingTransportStudentId = null;
+            if (enrollStudentSelect) enrollStudentSelect.disabled = false;
+
             let defaultType = "student";
+
             if (panelDrivers?.classList.contains("active")) defaultType = "driver";
             else if (panelVehicles?.classList.contains("active")) defaultType = "vehicle";
+
             openModal(defaultType);
         });
     }
@@ -489,9 +564,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (cancelDriverBtn) cancelDriverBtn.addEventListener("click", closeModal);
     if (cancelVehicleBtn) cancelVehicleBtn.addEventListener("click", closeModal);
 
-    // Close on overlay click
     if (addModal) {
-        addModal.addEventListener("click", (e) => {
+        addModal.addEventListener("click", e => {
             if (e.target === addModal) closeModal();
         });
     }
@@ -500,21 +574,22 @@ document.addEventListener("DOMContentLoaded", () => {
     // FORM SUBMISSIONS
     // ==========================================
 
-    // 1. Enroll Student
+    // 1. Enroll / Update Student
     if (studentEnrollForm) {
-        studentEnrollForm.addEventListener("submit", async (e) => {
+        studentEnrollForm.addEventListener("submit", async e => {
             e.preventDefault();
+
             const sid = Number(enrollStudentSelect.value);
             const route = enrollRoute.value.trim();
             const stop = enrollStop.value.trim();
             const phone = enrollPhone.value.trim();
+            const wasEditing = editingTransportStudentId !== null;
 
             if (!sid || !route || !stop) {
                 alert("Please fill in all required fields.");
                 return;
             }
 
-            // Find matching vehicle for this route
             const vId = Number(document.getElementById("enrollVehicle").value) || null;
 
             try {
@@ -525,32 +600,39 @@ document.addEventListener("DOMContentLoaded", () => {
                         student_id: sid,
                         route_name: route,
                         pickup_drop_stop: stop,
-                        vehicle_id: vId || null,
+                        vehicle_id: vId,
                         emergency_contact: phone || null
                     })
                 });
 
                 if (!res.ok) {
                     const err = await res.json();
-                    throw new Error(err.detail || "Failed to enroll student");
+                    throw new Error(err.detail || "Failed to save student transport details");
                 }
 
                 closeModal();
                 await fetchStudents();
                 updateStats();
                 switchTab("students");
-                alert("Student enrolled for transport successfully!");
+
+                alert(wasEditing
+                    ? "Student transport details updated successfully!"
+                    : "Student enrolled for transport successfully!");
+
             } catch (err) {
                 console.error(err);
-                alert("Error enrolling student: " + err.message);
+                alert("Error saving student transport details: " + err.message);
             }
         });
     }
 
-    // 2. Add Driver
+    // ==========================================
+    // ADD DRIVER
+    // ==========================================
     if (driverAddForm) {
-        driverAddForm.addEventListener("submit", async (e) => {
+        driverAddForm.addEventListener("submit", async e => {
             e.preventDefault();
+
             const name = document.getElementById("driverName").value.trim();
             const phone = document.getElementById("driverPhone").value.trim();
             const license = document.getElementById("driverLicense").value.trim();
@@ -568,10 +650,10 @@ document.addEventListener("DOMContentLoaded", () => {
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         full_name: name,
-                        phone: phone,
+                        phone,
                         license_number: license,
                         vehicle_id: vId,
-                        status: status
+                        status
                     })
                 });
 
@@ -582,10 +664,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 closeModal();
                 await fetchDrivers();
-                await fetchVehicles(); // may link driver
+                await fetchVehicles();
                 updateStats();
                 switchTab("drivers");
                 alert("Driver registered successfully!");
+
             } catch (err) {
                 console.error(err);
                 alert("Error registering driver: " + err.message);
@@ -593,10 +676,13 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    // 3. Add Vehicle
+    // ==========================================
+    // ADD VEHICLE
+    // ==========================================
     if (vehicleAddForm) {
-        vehicleAddForm.addEventListener("submit", async (e) => {
+        vehicleAddForm.addEventListener("submit", async e => {
             e.preventDefault();
+
             const plate = document.getElementById("vehiclePlate").value.trim();
             const type = document.getElementById("vehicleType").value;
             const model = document.getElementById("vehicleModel").value.trim();
@@ -617,7 +703,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         vehicle_number: plate,
                         vehicle_type: type,
                         model_name: model,
-                        capacity: capacity,
+                        capacity,
                         route_name: route,
                         fitness_expiry: fitness,
                         status: "Active"
@@ -635,6 +721,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 updateStats();
                 switchTab("vehicles");
                 alert("Vehicle added to fleet successfully!");
+
             } catch (err) {
                 console.error(err);
                 alert("Error adding vehicle: " + err.message);
@@ -643,14 +730,17 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ==========================================
-    // GLOBAL DELETE HANDLERS (EXPOSED TO WINDOW)
+    // DELETE HANDLERS
     // ==========================================
     window.deleteTransportStudent = async function(enrollmentId) {
         if (!confirm("Are you sure you want to remove this student's transport enrollment?")) return;
+
         try {
-            const res = await authenticatedFetch(`${window.API_BASE_URL}/transport/students/${enrollmentId}`, {
-                method: "DELETE"
-            });
+            const res = await authenticatedFetch(
+                `${window.API_BASE_URL}/transport/students/${enrollmentId}`,
+                { method: "DELETE" }
+            );
+
             if (!res.ok) {
                 let msg = "Failed to remove enrollment";
                 try {
@@ -659,8 +749,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 } catch (_) {}
                 throw new Error(msg);
             }
+
             await fetchStudents();
             updateStats();
+
         } catch (err) {
             alert("Error removing student: " + err.message);
         }
@@ -668,10 +760,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
     window.deleteTransportDriver = async function(driverId) {
         if (!confirm("Are you sure you want to delete this driver?")) return;
+
         try {
-            const res = await authenticatedFetch(`${window.API_BASE_URL}/transport/drivers/${driverId}`, {
-                method: "DELETE"
-            });
+            const res = await authenticatedFetch(
+                `${window.API_BASE_URL}/transport/drivers/${driverId}`,
+                { method: "DELETE" }
+            );
+
             if (!res.ok) {
                 let msg = "Failed to delete driver";
                 try {
@@ -680,9 +775,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 } catch (_) {}
                 throw new Error(msg);
             }
+
             await fetchDrivers();
             await fetchVehicles();
             updateStats();
+
         } catch (err) {
             alert("Error deleting driver: " + err.message);
         }
@@ -690,10 +787,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
     window.deleteTransportVehicle = async function(vehicleId) {
         if (!confirm("Are you sure you want to delete this vehicle from fleet?")) return;
+
         try {
-            const res = await authenticatedFetch(`${window.API_BASE_URL}/transport/vehicles/${vehicleId}`, {
-                method: "DELETE"
-            });
+            const res = await authenticatedFetch(
+                `${window.API_BASE_URL}/transport/vehicles/${vehicleId}`,
+                { method: "DELETE" }
+            );
+
             if (!res.ok) {
                 let msg = "Failed to delete vehicle";
                 try {
@@ -702,17 +802,36 @@ document.addEventListener("DOMContentLoaded", () => {
                 } catch (_) {}
                 throw new Error(msg);
             }
+
             await fetchVehicles();
             await fetchDrivers();
             await fetchStudents();
             populateRouteFiltersAndDropdowns();
             updateStats();
+
         } catch (err) {
             alert("Error deleting vehicle: " + err.message);
         }
     };
 
+    // ==========================================
+    // CLICK HANDLERS
+    // ==========================================
     document.addEventListener("click", event => {
+        const editButton = event.target.closest("button[data-edit-student]");
+
+        if (editButton) {
+            const studentId = Number(editButton.dataset.editStudent);
+
+            if (!Number.isSafeInteger(studentId) || studentId <= 0) {
+                alert("Invalid student ID.");
+                return;
+            }
+
+            openTransportStudentEdit(studentId);
+            return;
+        }
+
         const button = event.target.closest(
             "button[data-delete-type][data-record-id]"
         );
@@ -736,9 +855,12 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    // Helper: Escape HTML string
+    // ==========================================
+    // HELPER
+    // ==========================================
     function escapeHtml(str) {
         if (str === null || str === undefined) return "";
+
         return String(str)
             .replace(/&/g, "&amp;")
             .replace(/</g, "&lt;")

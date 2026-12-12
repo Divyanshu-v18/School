@@ -2,7 +2,7 @@
 /* ==========================================================================
    ADD STUDENT FORM
    Validates form inputs and submits through the authenticated API helper.
-   Requires api.js and script.js.
+   Requires api.js.
    ========================================================================== */
 
 const studentForm = document.getElementById("studentForm");
@@ -17,6 +17,7 @@ function goToStudents() {
     window.location.href = "student.html";
 }
 
+// Close and Cancel buttons
 if (closeStudentForm) {
     closeStudentForm.addEventListener("click", goToStudents);
 }
@@ -25,6 +26,7 @@ if (cancelStudentForm) {
     cancelStudentForm.addEventListener("click", goToStudents);
 }
 
+// Get form field value
 function getFieldValue(id) {
     const field = document.getElementById(id);
 
@@ -34,6 +36,61 @@ function getFieldValue(id) {
 
     return field.value.trim();
 }
+
+/* ==========================================================================
+   CLASS AND SECTION DROPDOWNS
+   Loads classes and sections from Settings.
+   Requires the helper functions in script.js.
+   ========================================================================== */
+
+async function initializeClassAndSectionDropdowns() {
+    const classSelect = document.getElementById("class");
+    const sectionSelect = document.getElementById("section");
+
+    if (!classSelect || !sectionSelect) {
+        console.error("Class or Section dropdown was not found.");
+        return;
+    }
+
+    if (
+        typeof window.populateClassSelect !== "function" ||
+        typeof window.clearClassSettingsCache !== "function"
+    ) {
+        console.error(
+            "Class settings helper is unavailable. Check that script.js loads before add_student.js."
+        );
+        return;
+    }
+
+    try {
+        // Remove old cached Settings data so the latest classes are loaded.
+        window.clearClassSettingsCache();
+
+        // Populate classes and their corresponding sections.
+        await window.populateClassSelect(
+            classSelect,
+            sectionSelect
+        );
+
+        console.log("Class and Section dropdowns initialized.");
+    } catch (error) {
+        console.error("Unable to initialize Class and Section dropdowns:", error);
+    }
+}
+
+// Initialize after the HTML has loaded.
+if (document.readyState === "loading") {
+    document.addEventListener(
+        "DOMContentLoaded",
+        initializeClassAndSectionDropdowns
+    );
+} else {
+    initializeClassAndSectionDropdowns();
+}
+
+/* ==========================================================================
+   SUBMIT STUDENT FORM
+   ========================================================================== */
 
 if (studentForm) {
     studentForm.addEventListener("submit", async (event) => {
@@ -49,6 +106,13 @@ if (studentForm) {
         let studentData;
 
         try {
+            const transportChoice = getFieldValue("transportRequired");
+
+            if (transportChoice !== "yes" && transportChoice !== "no") {
+                alert("Please select whether the student requires transportation.");
+                return;
+            }
+
             studentData = {
                 // Basic details
                 full_name: getFieldValue("fullName"),
@@ -67,10 +131,15 @@ if (studentForm) {
                 class_name: getFieldValue("class") || null,
                 section: getFieldValue("section") || null,
 
-                // Parent details
+                // Transportation preference
+                transport_required: transportChoice === "yes",
+
+                // Father details
                 father_name: getFieldValue("fatherName"),
                 father_aadhar_last_four: getFieldValue("fatherAadharLastFour"),
                 father_phone: getFieldValue("fatherPhone") || null,
+
+                // Mother details
                 mother_name: getFieldValue("motherName"),
                 mother_aadhar_last_four: getFieldValue("motherAadharLastFour"),
                 mother_phone: getFieldValue("motherPhone") || null,
@@ -82,25 +151,30 @@ if (studentForm) {
                 city: getFieldValue("city"),
                 state: getFieldValue("state")
             };
+
         } catch (error) {
             console.error("Student form error:", error);
             alert("Some form fields are missing. Please check the form configuration.");
             return;
         }
 
-        // Avoid duplicate submissions while the request is in progress.
+        // Prevent duplicate submissions
         const submitButton = studentForm.querySelector(
             'button[type="submit"], input[type="submit"]'
         );
 
-        if (submitButton) submitButton.disabled = true;
+        if (submitButton) {
+            submitButton.disabled = true;
+        }
 
         try {
             const response = await window.authenticatedFetch(
                 `${getApiBase()}/students`,
                 {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
                     body: JSON.stringify(studentData)
                 }
             );
@@ -110,7 +184,7 @@ if (studentForm) {
             try {
                 result = await response.json();
             } catch (_) {
-                // The response may not contain JSON.
+                // Response may not contain JSON.
             }
 
             if (!response.ok) {
@@ -132,24 +206,26 @@ if (studentForm) {
                 return;
             }
 
-            alert(`Student added successfully!\nStudent ID: ${result.student_id}`);
+            alert(
+                `Student added successfully!\nStudent ID: ${result.student_id}`
+            );
+
             goToStudents();
+
         } catch (error) {
             console.error("Error adding student:", error);
-            alert("Unable to add student. Check your session and backend connection.");
+
+            alert(
+                "Unable to add student. Check your session and backend connection."
+            );
+
         } finally {
-            if (submitButton) submitButton.disabled = false;
+            if (submitButton) {
+                submitButton.disabled = false;
+            }
         }
     });
+
 } else {
     console.error("Student form was not found on this page.");
 }
-
-
-/* Fill Class and Section dropdowns from Settings > Classes & Sections */
-document.addEventListener("DOMContentLoaded", () => {
-    window.populateClassSelect(
-        document.getElementById("class"),
-        document.getElementById("section")
-    );
-});
