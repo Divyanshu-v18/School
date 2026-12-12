@@ -397,7 +397,11 @@ def insert_account(cur, user: UserCreate) -> dict:
 @router.post("/users")
 def create_user(user: UserCreate, request: Request, authorization: Optional[str] = Header(None)):
     require_admin_session(request, authorization)
-    if user.role not in ROLES: raise HTTPException(422, "Invalid role.")
+    # Administrator provisioning is deliberately unavailable through the API.
+    if user.role.strip().casefold() == "admin":
+        raise HTTPException(403, "Administrator accounts cannot be created through the API.")
+    if user.role not in {"teacher", "staff"}:
+        raise HTTPException(422, "Invalid role.")
     try:
         with db_cursor() as (cur, _):
             return insert_account(cur, user)
